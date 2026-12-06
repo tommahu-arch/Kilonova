@@ -2,6 +2,7 @@ package com.supernova.launcher.ui
 
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.RippleDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -9,12 +10,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.StringRes
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.supernova.launcher.R
 import com.supernova.launcher.data.AppCatalog
 import com.supernova.launcher.data.LaunchableApp
 import com.supernova.launcher.data.LauncherPrefs
+import com.supernova.launcher.data.PausedApps
 import com.supernova.launcher.databinding.ItemDrawerAppBinding
 import com.supernova.launcher.databinding.ItemSearchCalcBinding
 import com.supernova.launcher.databinding.ItemSearchDividerBinding
@@ -35,12 +38,12 @@ import kotlin.math.roundToInt
 class SearchResultsAdapter(
     private val appCatalog: AppCatalog,
     private val callbacks: Callbacks,
-    // The serials of the paused work profiles, whose apps show greyed.
-    private val pausedProfiles: () -> Set<Long> = { emptySet() }
+    // The paused apps, which show greyed.
+    private val pausedApps: () -> PausedApps = { PausedApps() }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private fun iconFor(app: LaunchableApp) =
-        PausedIcon.of(appCatalog.iconFor(app), app.userSerial in pausedProfiles())
+        PausedIcon.of(appCatalog.iconFor(app), pausedApps().isPaused(app.userSerial, app.packageName))
 
     class Callbacks(
         val onApp: (View, LaunchableApp) -> Unit,
@@ -401,7 +404,11 @@ class SearchResultsAdapter(
             val count = folders.size + apps.size
             if (grid.childCount > count) grid.removeViews(count, grid.childCount - count)
             val inflater = LayoutInflater.from(grid.context)
-            while (grid.childCount < count) grid.addView(ItemDrawerAppBinding.inflate(inflater, grid, false).root)
+            while (grid.childCount < count) {
+                val tile = ItemDrawerAppBinding.inflate(inflater, grid, false)
+                PressScale.attachIcon(tile.appIcon)
+                grid.addView(tile.root)
+            }
             folders.forEachIndexed { index, folder ->
                 val tile = ItemDrawerAppBinding.bind(grid.getChildAt(index))
                 tile.root.alpha = 1f
@@ -534,11 +541,21 @@ class SearchResultsAdapter(
         private val binding: ItemSearchRowBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        private fun reset() {
+        private fun reset(isFolder: Boolean = false) {
             // Hidden while it was dragged.
             binding.root.alpha = 1f
+            // A folder doesn't ripple, here or as an icon. A row that stays
+            // the same kind keeps a ripple under way.
+            val ripples = binding.root.foreground is RippleDrawable
+            if (ripples == isFolder) {
+                binding.root.foreground = AppCompatResources.getDrawable(
+                    binding.root.context,
+                    if (isFolder) R.drawable.focus_icon else R.drawable.ripple_icon
+                )
+            }
             ImageViewCompat.setImageTintList(binding.resultIcon, null)
             binding.resultLabel.setTextColor(textColor)
+            binding.resultApp.visibility = View.GONE
             binding.root.setOnLongClickListener(null)
             binding.root.isLongClickable = false
             // Contact-card action buttons from a previous bind (D4).
@@ -554,7 +571,15 @@ class SearchResultsAdapter(
             binding.resultLabel.text = shortcut.label
             prefs?.let { LabelStyler.apply(binding.resultLabel, it, onWallpaper = false) }
             binding.resultLabel.setTextColor(textColor)
-            binding.root.contentDescription = shortcut.label
+            // Its app under the label: the same chat often comes from
+            // several apps under the same name (#361).
+            val appName = shortcut.appName?.takeIf { it.isNotBlank() }
+            binding.resultApp.text = appName
+            binding.resultApp.setTextColor(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, APP_NAME_ALPHA)
+            )
+            binding.resultApp.visibility = if (appName != null) View.VISIBLE else View.GONE
+            binding.root.contentDescription = listOfNotNull(shortcut.label, appName).joinToString(", ")
             binding.root.setOnClickListener { callbacks.onShortcut(it, shortcut) }
             binding.root.setOnLongClickListener {
                 callbacks.onShortcutLongPress(it, shortcut)
@@ -586,7 +611,8 @@ class SearchResultsAdapter(
             val button = android.widget.ImageButton(context).apply {
                 tag = ACTION_TAG
                 setImageResource(iconRes)
-                background = null
+                background = PressScale.borderlessRipple(context)
+                PressScale.attach(this)
                 contentDescription = context.getString(labelRes)
                 imageTintList = ColorStateList.valueOf(accentColor)
                 setOnClickListener { onClick() }
@@ -619,7 +645,7 @@ class SearchResultsAdapter(
         }
 
         fun bindFolder(folder: SearchResult.Folder) {
-            reset()
+            reset(isFolder = true)
             if (folder.icon != null) {
                 binding.resultIcon.setImageDrawable(folder.icon)
             } else {
@@ -756,5 +782,6 @@ class SearchResultsAdapter(
         const val TYPE_RECENT_HEADER = 11
         // The calculator's expression, a step back from its result.
         const val CALC_EXPRESSION_ALPHA = 0xB3
+        private const val APP_NAME_ALPHA = 0xB3
     }
 }

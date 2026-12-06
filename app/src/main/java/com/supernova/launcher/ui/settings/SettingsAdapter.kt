@@ -21,6 +21,7 @@ import com.supernova.launcher.databinding.ItemSettingSectionBinding
 import com.supernova.launcher.databinding.ItemSettingSliderBinding
 import com.supernova.launcher.databinding.ItemSettingStyleTargetBinding
 import com.supernova.launcher.databinding.ItemSettingToggleBinding
+import com.supernova.launcher.ui.Steppers
 
 // Renders SettingItems from the latest LauncherPrefs snapshot. Prefs updates
 // rebind rows; controls the user is actively touching are left alone so a
@@ -138,6 +139,14 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
     fun positionOf(@StringRes titleRes: Int): Int =
         if (titleRes == 0) -1 else visible.indexOfFirst { it.title == titleRes }
 
+    // Sets the row to flash on its next bind and opens what folds it away.
+    // Its position, or -1 for a row the page doesn't show.
+    fun reveal(@StringRes titleRes: Int): Int {
+        setHighlight(titleRes)
+        if (positionOf(titleRes) < 0) rebuild()
+        return positionOf(titleRes).also { if (it < 0) clearHighlight() }
+    }
+
     // page names the list: a section's title, or 0 for one without
     // accordions. It picks which accordions are open.
     fun submit(items: List<SettingItem>, prefs: LauncherPrefs, @StringRes page: Int = 0, tiled: Boolean = false) {
@@ -202,7 +211,9 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
             val shown = item.shownIn(prefs) && (!opensGroup || groupHasRows(index))
             if (!hidden && shown) out.add(item)
             if (item is SettingItem.Accordion) hidden = item.title !in open
-            if (item in nests && item.title !in open) folded = item.nestLevel
+            // A switch its page hides can't be opened, so it folds nothing:
+            // its rows go by their own conditions.
+            if (shown && item in nests && item.title !in open) folded = item.nestLevel
         }
         visible = out
         notifyDataSetChanged()
@@ -312,18 +323,26 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
         view.clipToOutline = true
     }
 
-    // Search-landing cue: a translucent accent wash that fades out. Rows keep
+    // Search-landing cue: a translucent accent wash that fades out, or with
+    // animations off stays as long and then goes. Rows keep
     // no background of their own (the ripple is a foreground), nested rows
     // included: they sit on the card like the rows around them.
     private fun flashHighlight(view: View) {
         val accent = com.supernova.launcher.ui.theme.CustomAccent.of(view) and 0xFFFFFF
+        fun wash(strength: Float) {
+            val alpha = (strength * 0x44).toInt()
+            view.setBackgroundColor((alpha shl 24) or accent)
+        }
+        val fadeMs = com.supernova.launcher.ui.Animations.duration(prefs, FLASH_FADE_MS)
+        if (fadeMs <= 0L) {
+            wash(1f)
+            view.postDelayed({ view.background = null }, FLASH_HOLD_MS + FLASH_FADE_MS)
+            return
+        }
         android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
-            startDelay = 250
-            duration = 750
-            addUpdateListener { animator ->
-                val alpha = ((animator.animatedValue as Float) * 0x44).toInt()
-                view.setBackgroundColor((alpha shl 24) or accent)
-            }
+            startDelay = FLASH_HOLD_MS
+            duration = fadeMs
+            addUpdateListener { animator -> wash(animator.animatedValue as Float) }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     view.background = null
@@ -483,11 +502,12 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
             })
             val waitsFor = item.waitingOn(prefs)
             if (waitsFor != null) {
-                binding.stepDown.setOnClickListener { onShowRow(waitsFor) }
-                binding.stepUp.setOnClickListener { onShowRow(waitsFor) }
+                Steppers.tap(binding.stepDown) { onShowRow(waitsFor) }
+                Steppers.tap(binding.stepUp) { onShowRow(waitsFor) }
             } else {
-                binding.stepDown.setOnClickListener { step(item, -item.step) }
-                binding.stepUp.setOnClickListener { step(item, item.step) }
+                val commit = { item.set(item.min + binding.settingSeek.progress) }
+                Steppers.hold(binding.stepDown, { step(item, -item.step) }, commit)
+                Steppers.hold(binding.stepUp, { step(item, item.step) }, commit)
             }
         }
 
@@ -509,17 +529,21 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
             }
         }
 
-        // Steppers commit immediately. The bar and label move first so rapid
-        // taps compose before the DataStore write round-trips.
-        private fun step(item: SettingItem.Slider, delta: Int) {
-            val raw = item.min + binding.settingSeek.progress + delta
+        // The bar, the label and the preview move on every step; the value is
+        // written when the press ends, so a hold saves once. Says whether it
+        // moved, which stops a hold at the end of the range.
+        private fun step(item: SettingItem.Slider, delta: Int): Boolean {
+            val current = item.min + binding.settingSeek.progress
+            val raw = current + delta
             // Snap onto the step grid so a value that drifted off it (e.g.
             // old float-truncation writes) recovers instead of staying offset.
             val snapped = item.min + (raw - item.min + item.step / 2) / item.step * item.step
             val target = snapped.coerceIn(item.min, max)
+            if (target == current) return false
             binding.settingSeek.progress = target - item.min
             binding.settingValue.text = item.display(target)
-            item.set(target)
+            previews.onTick(item, target)
+            return true
         }
     }
 
@@ -620,7 +644,7 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
         // it is too long for there. True when it went under the title.
         private fun bindValue(item: SettingItem.Row, prefs: LauncherPrefs): Boolean {
             val value = item.subtitle(prefs)
-            val trailing = value != null && value.length <= TRAILING_VALUE_MAX && '\n' !in value
+            val trailing = value != null && fitsBeside(value)
             binding.groupRowValue.text = if (trailing) value else null
             binding.groupRowValue.visibility = if (trailing) View.VISIBLE else View.GONE
             val below = value != null && !trailing
@@ -636,6 +660,14 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
             binding.groupRowSwatch.visibility = if (swatch != null && trailing) View.VISIBLE else View.GONE
             if (swatch != null) binding.groupRowSwatch.backgroundTintList = ColorStateList.valueOf(swatch)
             return below
+        }
+
+        // Measured too: as many letters take more room in some languages,
+        // and at a larger font size, and would be cut off.
+        private fun fitsBeside(value: CharSequence): Boolean {
+            val view = binding.groupRowValue
+            return value.length <= TRAILING_VALUE_MAX && '\n' !in value &&
+                view.paint.measureText(value, 0, value.length) <= view.maxWidth
         }
     }
 
@@ -765,8 +797,9 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
                 }
             })
 
-            binding.labelSizeDown.setOnClickListener { stepSize(item, -1) }
-            binding.labelSizeUp.setOnClickListener { stepSize(item, 1) }
+            val commitSize = { item.setSize(item.sizeMin + binding.labelSizeSeek.progress) }
+            Steppers.hold(binding.labelSizeDown, { stepSize(item, -1) }, commitSize)
+            Steppers.hold(binding.labelSizeUp, { stepSize(item, 1) }, commitSize)
 
             binding.labelFontValue.text = item.font(prefs)
             // The font menu drops out of the box itself.
@@ -781,13 +814,16 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
             binding.labelSingleLineCell.setOnClickListener { binding.labelSingleLineCheck.toggle() }
         }
 
-        // As a Slider row's steppers: the bar and value move first, then the
-        // size commits.
-        private fun stepSize(item: SettingItem.LabelGroup, delta: Int) {
-            val target = (item.sizeMin + binding.labelSizeSeek.progress + delta).coerceIn(item.sizeMin, item.sizeMax)
+        // As a Slider row's steppers: the bar and value move on every step,
+        // and the size commits once the press ends.
+        private fun stepSize(item: SettingItem.LabelGroup, delta: Int): Boolean {
+            val current = item.sizeMin + binding.labelSizeSeek.progress
+            val target = (current + delta).coerceIn(item.sizeMin, item.sizeMax)
+            if (target == current) return false
             binding.labelSizeSeek.progress = target - item.sizeMin
             binding.labelSizeValue.text = item.sizeDisplay(target)
-            item.setSize(target)
+            previews.onTick(item.previewSize, target)
+            return true
         }
 
         // Detached while syncing, so a rebind never reports a phantom toggle.
@@ -836,7 +872,10 @@ class SettingsAdapter(private val previews: PreviewController) : RecyclerView.Ad
         const val GROUP_SIDE_DP = 16
         const val GROUP_TEXT_START_DP = 72
         const val ROW_CORNER_DP = 16f
-        // Values longer than this go under the title, not on the right.
+        const val FLASH_HOLD_MS = 250L
+        const val FLASH_FADE_MS = 750L
+        // Values longer than this, or too wide for their view, go under the
+        // title, not on the right.
         const val TRAILING_VALUE_MAX = 24
         // A card row's vertical padding: 56dp on one line, 64dp on two.
         const val ONE_LINE_PADDING_DP = 8

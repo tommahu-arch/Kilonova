@@ -36,6 +36,7 @@ import com.supernova.launcher.runLogged
 import com.supernova.launcher.widget.SupernovaWidgetHost
 import com.supernova.launcher.widget.SupernovaWidgetHostView
 import com.supernova.launcher.widget.WidgetFeatures
+import com.supernova.launcher.widget.WidgetHostRestore
 import com.supernova.launcher.widget.WidgetResizeFrame
 import com.supernova.launcher.widget.WidgetSizing
 import kotlinx.coroutines.flow.first
@@ -107,7 +108,7 @@ class WidgetController(
 
     // The removal is final (no Undo, or the Undo bar went): the host id goes,
     // and so do its cached view and size. One left behind by a recreate or a
-    // process death in between is reclaimed by sweepOrphanIds.
+    // process death in between is reclaimed by the start-up sweep.
     fun releaseWidget(item: LauncherItem) {
         val id = item.appWidgetId ?: return
         appWidgetHost.deleteAppWidgetId(id)
@@ -205,6 +206,10 @@ class WidgetController(
 
     // From a press on that frame's edge to its lift. See trackResizeDrag.
     private var resizeDragActive = false
+    // The placement grid while a handle is dragged (#377): the same cell
+    // sparkles and target outline a live drag shows, on the framed widget's
+    // page, with the outline on the cells the resize has snapped to.
+    private val resizeGrid = DragGridOverlay { viewModel.state.value.prefs }
     // A press on the framed widget, until it moves or lifts.
     private var pressOnFramedWidget = false
     private var pressStartX = 0f
@@ -235,11 +240,23 @@ class WidgetController(
                 abortPendingWidget()
                 Toast.makeText(activity, R.string.widget_provider_missing, Toast.LENGTH_SHORT).show()
             } else {
+                (pending.target as? Target.Restored)?.let { retryRestoredBinds(it.itemId) }
                 proceedToConfigure(info)
             }
         } else {
             abortPendingWidget()
         }
+    }
+
+    // After a reinstall and a restore the bind permission is gone, so no
+    // restored widget could be bound silently (#373). Allowed on one
+    // widget's tap ("Always allow"), the rest without a setup screen are
+    // bound now rather than each on its own tap or at the next start.
+    // Without that tick each try is refused and its id dropped, as before.
+    private fun retryRestoredBinds(tappedItemId: String) {
+        rebindsTried.clear()
+        rebindsTried += tappedItemId
+        rebindRestoredWidgets(viewModel.state.value.model)
     }
 
     private val configureWidgetLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -264,19 +281,37 @@ class WidgetController(
         registry.registerSavedStateProvider(PENDING_WIDGET_STATE) { pendingWidget?.toBundle() ?: Bundle() }
     }
 
-    // Reclaims host ids leaked by any interrupted add flow or by uninstall-driven
-    // item removal; deleting an already-deleted id is a no-op.
-    fun sweepOrphanIds() {
+    // Start-up widget bookkeeping, in this order because the first step is
+    // what makes the second safe.
+    //
+    // 1. Ids Android's own restore re-bound for us are adopted into the
+    //    layout (see WidgetHostRestore): widgets a new-phone transfer or a
+    //    cloud restore brought back are already bound and still hold their
+    //    settings, and nothing in the layout points at them yet.
+    // 2. Host ids leaked by an interrupted add flow or by uninstall-driven
+    //    item removal are reclaimed. Deleting an already-deleted id is a
+    //    no-op. Run before step 1 this would delete the restored widgets.
+    fun adoptRestoredIdsAndSweep() {
         activity.lifecycleScope.launch {
+            adoptHostRestoredIds()
             val referenced = viewModel.persistedWidgetIds() ?: return@launch
             appWidgetHost.appWidgetIds
-                .filter { it !in referenced && it != pendingWidget?.widgetId && it !in reboundIds }
+                .filter {
+                    it !in referenced && it != pendingWidget?.widgetId && it !in reboundIds &&
+                        !viewModel.isSearchBarWidgetCommittedHere(it)
+                }
                 .forEach {
                     appWidgetHost.deleteAppWidgetId(it)
                     widgetHostViews.remove(it)
                     cardWidgetViews.remove(it)
                 }
         }
+    }
+
+    private suspend fun adoptHostRestoredIds() {
+        val oldToNew = WidgetHostRestore.pending(activity)
+        if (oldToNew.isEmpty()) return
+        if (viewModel.adoptRestoredWidgetIds(oldToNew)) WidgetHostRestore.clear(activity)
     }
 
     // The resize frame's share of a touch, ahead of the swipe trackers. A press
@@ -294,10 +329,12 @@ class WidgetController(
                 resizeDragActive = false
                 pressOnFramedWidget = false
                 if (frame != null && !host.feedOpen) onFramePress(frame, ev, keepOnPress)
+                if (resizeDragActive && frame != null) showResizeGrid(frame, ev)
             }
             MotionEvent.ACTION_MOVE ->
                 if (resizeDragActive) {
                     frame?.dragTo(ev.rawX, ev.rawY)
+                    frame?.let { showResizeGrid(it, ev) }
                 } else if (pressOnFramedWidget && hypot(ev.rawX - pressStartX, ev.rawY - pressStartY) > touchSlop) {
                     pressOnFramedWidget = false
                     dismissResizeFrame()
@@ -306,6 +343,7 @@ class WidgetController(
                 pressOnFramedWidget = false
                 val ended = resizeDragActive
                 resizeDragActive = false
+                resizeGrid.hide(animate = true)
                 if (ended) frame?.endDrag()
                 return ended
             }
@@ -323,6 +361,15 @@ class WidgetController(
             }
             WidgetResizeFrame.Press.OUTSIDE -> if (!keepOnPress) dismissResizeFrame()
         }
+    }
+
+    // The grid on the page under the framed widget, around its canvas's
+    // cells: the sparkles brightest at the finger, the outline on the cells
+    // the frame has snapped to. Both slide to each snap in the same time, so
+    // the outline and the frame standing on it move as one.
+    private fun showResizeGrid(frame: WidgetResizeFrame, ev: MotionEvent) {
+        val canvas = frame.parent as? ViewGroup ?: return resizeGrid.hide(animate = true)
+        resizeGrid.show(canvas, frame.cellRect, ev.rawX, ev.rawY)
     }
 
     // True while the widget under the finger is handling this gesture itself.
@@ -392,7 +439,7 @@ class WidgetController(
             // leaving an empty slot.
             slot.removeAllViews()
             hostedSearchWidgetId = 0
-            viewModel.setSearchBarWidget(0, "")
+            viewModel.setSearchBarWidget(0, "", expectedId = id)
             Toast.makeText(activity, R.string.search_bar_widget_gone, Toast.LENGTH_SHORT).show()
             return null
         }
@@ -436,8 +483,7 @@ class WidgetController(
 
     fun restoreBuiltInSearchBar() {
         val id = viewModel.state.value.prefs.searchBarWidgetId
-        if (id != 0) appWidgetHost.deleteAppWidgetId(id)
-        viewModel.setSearchBarWidget(0, "")
+        viewModel.setSearchBarWidget(0, "", expectedId = id)
     }
 
     // Per-widget padding, as an amount rather than an on/off: the Widget
@@ -472,14 +518,16 @@ class WidgetController(
 
             override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
         })
-        row.stepDown.setOnClickListener {
-            value = (value - 1).coerceAtLeast(0)
+        // Held, a stepper runs on until the padding is at its limit.
+        fun nudge(delta: Int): Boolean {
+            val target = (value + delta).coerceIn(0, LauncherRepository.MAX_WIDGET_PADDING_DP)
+            if (target == value) return false
+            value = target
             render()
+            return true
         }
-        row.stepUp.setOnClickListener {
-            value = (value + 1).coerceAtMost(LauncherRepository.MAX_WIDGET_PADDING_DP)
-            render()
-        }
+        Steppers.hold(row.stepDown, { nudge(-1) })
+        Steppers.hold(row.stepUp, { nudge(1) })
         render()
         var committed = false
         MaterialAlertDialogBuilder(activity)
@@ -548,12 +596,12 @@ class WidgetController(
                 if (current != null &&
                     resized != WorkspaceGeometry.itemRect(current, state.prefs.gridCols, state.prefs.gridRows)
                 ) {
-                    viewModel.resizeWidget(item.id, resized) {
+                    viewModel.resizeWidget(item.id, resized, onRefused = {
                         // Nothing was saved, so no rebind is coming: the page
                         // is rebuilt to put the widget, and the frame with it
                         // (onPageBound), back at the size it has.
                         host.workspaceAdapter.invalidatePagesWith { it.id == item.id }
-                    }
+                    })
                 }
             }
         )
@@ -593,6 +641,7 @@ class WidgetController(
     fun dismissResizeFrame(): Boolean {
         val frame = activeResizeFrame ?: return false
         activeResizeFrame = null
+        resizeGrid.hide(animate = true)
         (frame.parent as? ViewGroup)?.removeView(frame)
         return true
     }
@@ -688,6 +737,8 @@ class WidgetController(
                 item.label
             }
             info?.let { provider ->
+                // No press scale: a widget keeps the size of its cells.
+                foreground = PressScale.ripple(Color.WHITE, activity.dp(FALLBACK_CORNER_DP).toFloat())
                 setOnClickListener { bind(provider, Target.Restored(item.id)) }
             }
             setOnLongClickListener { v ->
@@ -975,12 +1026,6 @@ class WidgetController(
                 )
             }
             Target.SearchBar -> {
-                // The old stand-in is dropped only once the new one is bound,
-                // so a cancelled pick leaves the bar as it was.
-                val previous = viewModel.state.value.prefs.searchBarWidgetId
-                if (previous != 0 && previous != pending.widgetId) {
-                    appWidgetHost.deleteAppWidgetId(previous)
-                }
                 viewModel.setSearchBarWidget(
                     pending.widgetId, info.provider?.flattenToString().orEmpty()
                 )
@@ -1013,6 +1058,8 @@ class WidgetController(
         // The dim behind the padding dialog, which previews on the home screen.
         private const val PREVIEW_DIALOG_DIM = 0.15f
         private const val FALLBACK_PADDING_DP = 8
+        // bg_widget_fallback's.
+        private const val FALLBACK_CORNER_DP = 12
 
         // One thread for every host view's inflation, shared by the activity
         // instances a recreate makes.

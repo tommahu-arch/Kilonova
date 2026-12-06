@@ -31,6 +31,9 @@ class AppDrawerAdapter(
     private val onFolderLongPress: (View, FolderEntry) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    // A folder's tile was touched or let go of (IconTileLayout.onTouched).
+    var onFolderTouched: ((FolderEntry, Boolean) -> Unit)? = null
+
     enum class DisplayMode { TILE, ROW }
 
     // A FOLDER-type drawer group rendered as one grid entry. The icon is a
@@ -244,9 +247,11 @@ class AppDrawerAdapter(
                 labelPrefs?.labelShadow != prefs.labelShadow ||
                 labelPrefs?.labelFont != prefs.labelFont ||
                 labelPrefs?.labelSingleLine != prefs.labelSingleLine ||
-                labelPrefs?.labelEvenRows != prefs.labelEvenRows ||
+                labelPrefs?.let { LabelStyler.evenRows(LabelContext.DRAWER, it) } !=
+                LabelStyler.evenRows(LabelContext.DRAWER, prefs) ||
                 labelPrefs?.labelConfig != prefs.labelConfig ||
-                // Unset, the label color is the drawer surface's text color.
+                // The drawer surface's text color, picked or with no label
+                // color set, is the labels'.
                 labelPrefs?.styleConfig != prefs.styleConfig ||
                 labelPrefs?.drawerBgColor != prefs.drawerBgColor ||
                 labelPrefs?.paletteSource != prefs.paletteSource ||
@@ -472,7 +477,7 @@ class AppDrawerAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
         return when (viewType) {
-            TYPE_ROW -> RowHolder(ItemDrawerAppRowBinding.inflate(inflater, parent, false))
+            TYPE_ROW -> RowHolder(rowBinding(inflater, parent))
             TYPE_MARKS_HEADER -> HeaderHolder(
                 android.widget.TextView(parent.context).apply {
                     setText(R.string.search_with)
@@ -500,11 +505,17 @@ class AppDrawerAdapter(
                 }
             )
             TYPE_EMPTY -> EmptyHolder(parent.context)
-            TYPE_FOLDER_TILE -> FolderTileHolder(ItemDrawerAppBinding.inflate(inflater, parent, false))
-            TYPE_FOLDER_ROW -> FolderRowHolder(ItemDrawerAppRowBinding.inflate(inflater, parent, false))
-            else -> TileHolder(ItemDrawerAppBinding.inflate(inflater, parent, false))
+            TYPE_FOLDER_TILE -> FolderTileHolder(tileBinding(inflater, parent))
+            TYPE_FOLDER_ROW -> FolderRowHolder(rowBinding(inflater, parent))
+            else -> TileHolder(tileBinding(inflater, parent))
         }
     }
+
+    private fun tileBinding(inflater: LayoutInflater, parent: ViewGroup) =
+        ItemDrawerAppBinding.inflate(inflater, parent, false).also { PressScale.attachIcon(it.appIcon) }
+
+    private fun rowBinding(inflater: LayoutInflater, parent: ViewGroup) =
+        ItemDrawerAppRowBinding.inflate(inflater, parent, false).also { PressScale.attachIcon(it.appIcon) }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (holder) {
@@ -647,7 +658,7 @@ class AppDrawerAdapter(
 
         fun bind(folder: FolderEntry) {
             applyTileWidth(binding.root)
-            binding.appLabel.text = folder.group.name
+            binding.appLabel.text = folder.group.shownLabel
             labelPrefs?.let { LabelStyler.apply(binding.appLabel, it, onWallpaper = false, context = LabelContext.DRAWER) }
             binding.appLabel.visibility = if (showLabels) View.VISIBLE else View.GONE
             // Announce like workspace folders ("Folder: name"), not as a bare app label.
@@ -656,6 +667,7 @@ class AppDrawerAdapter(
             binding.appIcon.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             applyTileFit(binding, baseIconPx)
             binding.appIcon.setImageDrawable(decorateFolderIcon(folder.icon, folder))
+            binding.root.onTouched = { down -> onFolderTouched?.invoke(folder, down) }
             binding.root.setOnClickListener { onFolderClick(it, folder) }
             binding.root.setOnLongClickListener {
                 onFolderLongPress(it, folder)
@@ -677,6 +689,7 @@ class AppDrawerAdapter(
             binding.appIcon.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             sizeIcon(binding.root, binding.appIcon, baseIconPx, keepInsideTile = false)
             binding.appIcon.setImageDrawable(decorateFolderIcon(folder.icon, folder))
+            binding.root.onTouched = { down -> onFolderTouched?.invoke(folder, down) }
             binding.root.setOnClickListener { onFolderClick(it, folder) }
             binding.root.setOnLongClickListener {
                 onFolderLongPress(it, folder)

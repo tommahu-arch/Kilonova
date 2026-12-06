@@ -22,6 +22,10 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.DrawableRes
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.children
 import com.supernova.launcher.R
 import com.supernova.launcher.data.SettingEnumSerializer
 import com.supernova.launcher.ui.theme.ResolvedSurface
@@ -106,10 +110,16 @@ enum class PopupMenuStyle {
     }
 }
 
+// Where an action goes among a menu's actions, whatever order they are
+// added in: what takes the item away (Remove, Uninstall) always ends them,
+// with App info right before it.
+enum class MenuPlace { ACTION, APP_INFO, REMOVE }
+
 class SupernovaPopupMenu(
     private val context: Context,
     surface: ResolvedSurface,
-    private val animate: Boolean = true,
+    // Animations.factor; 0 and the menu neither grows in nor shrinks away.
+    private val speed: Float = 1f,
     // popupCardBg pref: app-shortcut rows render inside a rounded inner card
     // instead of behind a divider.
     private val cardBackground: Boolean = false,
@@ -212,9 +222,6 @@ class SupernovaPopupMenu(
         // still-down gesture keeps streaming on Android 9 too; setTouchModal
         // (API 29+) just makes it explicit.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isTouchModal = false
-        // 0 (not the -1 default) so disabling animations kills the system's
-        // fallback popup transition too.
-        animationStyle = if (animate) R.style.FolderPopupAnimation else 0
     }
 
     // Whether the menu has been handed back to the user - finger up, no drag -
@@ -276,7 +283,7 @@ class SupernovaPopupMenu(
             if (text.isNotBlank()) append(text)
         }
         val row = buildRow(
-            label, iconView(R.drawable.ic_menu_notification, context.dp(18)), sub = true, onClick,
+            label, MenuIcon.Glyph(R.drawable.ic_menu_notification, NOTIFICATION_ICON_DP), sub = true, onClick,
             lines = NOTIFICATION_MAX_LINES, textMaxDp = NOTIFICATION_TEXT_MAX_DP
         )
         attachSwipeToDismiss(row) {
@@ -391,14 +398,51 @@ class SupernovaPopupMenu(
         popup.update(placed.left - pad, top - pad, popup.width, root.measuredHeight)
     }
 
-    fun addRow(label: CharSequence, @DrawableRes icon: Int, onClick: () -> Unit) {
+    // dimmed: greyed, for an action this item can't have. It still takes a
+    // tap, for onClick to say why.
+    fun addRow(
+        label: CharSequence,
+        @DrawableRes icon: Int,
+        place: MenuPlace = MenuPlace.ACTION,
+        dimmed: Boolean = false,
+        onClick: () -> Unit
+    ) {
         beginGroup(Group.MAIN)
         if (actionIcons) {
-            addActionIcon(label, icon, onClick)
+            val button = addActionIcon(label, icon, onClick)
+            if (dimmed) dim(button, listOf(button))
+            places[button] = place
         } else {
-            content.addView(buildRow(label, iconView(icon, context.dp(20)), sub = false, onClick))
+            val row = buildRow(label, MenuIcon.Glyph(icon), sub = false, onClick)
+            if (dimmed) dim(row, row.children.toList())
+            val next = places.entries.firstOrNull { it.value > place }?.key
+            // At the end, unless rows that go after it are in already.
+            content.addView(row, next?.let(content::indexOfChild) ?: -1)
+            places[row] = place
+            if (next != null) sortPlaces()
         }
         rowCount++
+    }
+
+    // Only what the action draws fades, not its pill; a screen reader says
+    // it is disabled.
+    private fun dim(action: View, drawn: List<View>) {
+        drawn.forEach { it.alpha = DIMMED_ALPHA }
+        ViewCompat.setAccessibilityDelegate(action, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.isEnabled = false
+            }
+        })
+    }
+
+    // The actions' rows or icons and their places, in the order shown.
+    private val places = LinkedHashMap<View, MenuPlace>()
+
+    private fun sortPlaces() {
+        val sorted = places.entries.sortedBy { it.value }.map { it.toPair() }
+        places.clear()
+        places.putAll(sorted)
     }
 
     // The icon row a menu's actions go into with popupActionIcons on. Past
@@ -406,11 +450,13 @@ class SupernovaPopupMenu(
     private var actionStrip: LinearLayout? = null
     private val actionStrips = mutableListOf<LinearLayout>()
 
-    // The icons shared out evenly over the rows they fill, so six actions
-    // sit three and three rather than five over a lone one (#237).
+    // The icons in their places, shared out evenly over the rows they fill,
+    // so six actions sit three and three rather than five over a lone one
+    // (#237).
     private fun balanceActionStrips() {
-        if (actionStrips.size < 2) return
-        val buttons = actionStrips.flatMap { strip -> List(strip.childCount) { strip.getChildAt(it) } }
+        if (actionStrips.isEmpty()) return
+        sortPlaces()
+        val buttons = places.keys.toList()
         val perRow = (buttons.size + actionStrips.size - 1) / actionStrips.size
         actionStrips.forEach { it.removeAllViews() }
         buttons.forEachIndexed { index, button -> actionStrips[index / perRow].addView(button) }
@@ -418,7 +464,7 @@ class SupernovaPopupMenu(
 
     // An action as an icon alone: its name is its tooltip (held) and what a
     // screen reader says.
-    private fun addActionIcon(label: CharSequence, @DrawableRes icon: Int, onClick: () -> Unit) {
+    private fun addActionIcon(label: CharSequence, @DrawableRes icon: Int, onClick: () -> Unit): View {
         val strip = actionStrip?.takeIf { it.childCount < ACTION_ICONS_PER_ROW } ?: LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -441,6 +487,8 @@ class SupernovaPopupMenu(
         val button = ImageView(context).apply {
             setImageResource(icon)
             imageTintList = ColorStateList.valueOf(textColor)
+            // The glyph alone: the button's ripple keeps its strength.
+            imageAlpha = MenuIcon.IMAGE_ALPHA
             val pad = context.dp(ACTION_ICON_PAD_DP)
             setPadding(pad, pad, pad, pad)
             foreground = rippleDrawable()
@@ -453,9 +501,11 @@ class SupernovaPopupMenu(
             layoutParams = LinearLayout.LayoutParams(context.dp(ACTION_ICON_DP), context.dp(ACTION_ICON_DP))
         }
         strip.addView(button)
+        return button
     }
 
-    // App shortcuts render with their own badged icon, untinted. A held
+    // App shortcuts render with their own badged icon, untinted (the
+    // caller's stand-in for one without, or the system's). A held
     // shortcut can be dragged out onto the home screen: onLongPress arms that
     // with the row, and this menu's own window (window) carries the gesture.
     fun addShortcut(
@@ -465,13 +515,8 @@ class SupernovaPopupMenu(
         onClick: () -> Unit
     ) {
         beginGroup(Group.SHORTCUT)
-        val image = ImageView(context).apply {
-            icon?.let(::setImageDrawable)
-            layoutParams = LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
-                marginEnd = labelGap(context.dp(24))
-            }
-        }
-        val row = buildRow(label, image, sub = false, onClick)
+        val art = MenuIcon.Art(icon ?: context.packageManager.defaultActivityIcon)
+        val row = buildRow(label, art, sub = false, onClick)
         if (onLongPress != null) {
             row.setOnLongClickListener { view ->
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -603,6 +648,7 @@ class SupernovaPopupMenu(
         popup.height = cardHeight + pad * 2
 
         val edge = context.dp(8)
+        val originX = touchX ?: (location[0] + anchor.width / 2f)
         val cardLeft = (touchX?.toInt() ?: location[0])
             .coerceIn(edge, maxOf(edge, window.width - cardWidth - edge))
         val gap = context.dp(2)
@@ -613,18 +659,24 @@ class SupernovaPopupMenu(
             ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         val spaceBelow = window.height - navBar - (location[1] + anchor.height)
         val above = spaceBelow < cardHeight + gap
-        val cardTop =
-            if (above) location[1] - cardHeight - gap
-            else location[1] + anchor.height + gap
+        val cardTop = (if (above) location[1] - cardHeight - gap else location[1] + anchor.height + gap)
+            .coerceAtLeast(edge)
         // The application window's token, never the anchor's own: a folder
         // card is itself a panel window, and the window manager refuses a
         // panel whose parent is another panel (BadTokenException on a member
         // long-press). The card fills the window, so its coordinates are the
         // window's too.
         val appWindow = (context as? android.app.Activity)?.window?.decorView ?: anchor
-        val top = cardTop.coerceAtLeast(edge)
-        placement = Placement(cardLeft, top, top + cardHeight, above, window.width, window.height)
-        popup.showAtLocation(appWindow, Gravity.NO_GRAVITY, cardLeft - pad, top - pad)
+        placement = Placement(cardLeft, cardTop, cardTop + cardHeight, above, window.width, window.height)
+        // Out of the touch, or the anchor's middle, along the edge it faces.
+        MenuMotion.show(
+            popup,
+            pivotX = pad + (originX - cardLeft).coerceIn(0f, cardWidth.toFloat()),
+            pivotY = pad + if (above) cardHeight.toFloat() else 0f,
+            speed = speed
+        ) {
+            popup.showAtLocation(appWindow, Gravity.NO_GRAVITY, cardLeft - pad, cardTop - pad)
+        }
         return this
     }
 
@@ -668,34 +720,22 @@ class SupernovaPopupMenu(
         lastGroup = group
     }
 
-    private fun iconView(@DrawableRes icon: Int, sizePx: Int): ImageView =
-        ImageView(context).apply {
-            setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(textColor)
-            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
-                marginEnd = labelGap(sizePx)
-            }
-        }
-
-    // Every row centres its icon on one line (ICON_CENTER_DP) and starts its
-    // label on another (LABEL_START_DP), whatever the icon's size.
-    private fun labelGap(iconPx: Int): Int = context.dp(LABEL_START_DP - ICON_CENTER_DP) - iconPx / 2
-
     private fun buildRow(
         label: CharSequence,
-        icon: ImageView,
+        icon: MenuIcon,
         sub: Boolean,
         onClick: () -> Unit,
         lines: Int = 1,
         textMaxDp: Int = 220
-    ): View {
+    ): LinearLayout {
+        val iconView = MenuIcon.view(context, icon, textColor)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             val vPad = if (style == PopupMenuStyle.ANDROID12) 13 else 11
             setPaddingRelative(
-                context.dp(ICON_CENTER_DP) - icon.layoutParams.width / 2, context.dp(vPad),
-                context.dp(18), context.dp(vPad)
+                MenuIcon.rowStart(iconView), context.dp(vPad),
+                context.dp(MenuIcon.ROW_END_DP), context.dp(vPad)
             )
             if (style == PopupMenuStyle.PILLS) {
                 background = GradientDrawable().apply {
@@ -720,7 +760,7 @@ class SupernovaPopupMenu(
                 onClick()
             }
         }
-        row.addView(icon)
+        row.addView(iconView)
         row.addView(
             FadingTextView(context).apply {
                 text = label
@@ -770,10 +810,9 @@ class SupernovaPopupMenu(
         private const val ACTION_ICON_DP = 48
         private const val ACTION_ICON_PAD_DP = 14
         private const val ACTION_ICONS_PER_ROW = 5
-        // Row geometry from the menu's edge: the icons' centre line, the
-        // labels' start, and how far the shortcut card and tile groups sit in.
-        private const val ICON_CENTER_DP = 28
-        private const val LABEL_START_DP = 61
+        private const val NOTIFICATION_ICON_DP = 18
+        private const val DIMMED_ALPHA = 0.38f
+        // How far the shortcut card and tile groups sit in from the edge.
         private const val GROUP_INSET_DP = 8
         // A notification wraps over up to three lines in a wider column than
         // a label's, the last line fading out if it still runs over.

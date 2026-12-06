@@ -157,6 +157,18 @@ class StoreSortingIdTest {
         // Upstream's format: id in field 10, no store field.
         assertEquals("#x", DrawerGroup.decode("N|0/a/Main|1|TAB|||||||#x")!!.id)
     }
+
+    @Test
+    fun hiddenLabelAndStoreCategoriesShareAnEntry() {
+        val both = DrawerGroup("Tools", emptySet(), storeCats = setOf("play:TOOLS"), hideLabel = true)
+        val decoded = DrawerGroup.decode(both.encode())!!
+        assertEquals(setOf("play:TOOLS"), decoded.storeCats)
+        assertTrue(decoded.hideLabel)
+        // Upstream's format: "hide" right after the id, where Kilonova keeps the categories.
+        val upstream = DrawerGroup.decode("N|0/a/Main|1|FOLDER|||||||#x|hide")!!
+        assertTrue(upstream.hideLabel)
+        assertEquals(emptySet<String>(), upstream.storeCats)
+    }
 }
 
 class StoreRepairTest {

@@ -53,10 +53,9 @@ Otherwise only when you do it yourself:
 - **Report an issue** opens a new GitHub issue in your browser with the app
   version, Android version and device model filled in. You can edit or
   remove these before posting.
-- **Android backup.** If Android's own backup is on, Android may include
-  Kilonova's settings in your device backup (for example to your Google
-  account) or copy them to a new phone. Kilonova doesn't send these
-  itself; your device backup settings control it.
+- **Android backup.** If Android's own backup is on, it may back up your
+  Kilonova layout and settings or copy them to a new phone. Search history,
+  app usage, automatic snapshots and crash logs stay in local app storage.
 
 ## Children
 

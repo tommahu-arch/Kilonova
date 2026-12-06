@@ -111,8 +111,16 @@ data class LauncherItem(
     // the dock or a folder. Its name and hidden label are the copy's own; an
     // icon, shape or style set here is too, and with none set the copy draws
     // the drawer's (appOverrides) - see AppItemEdits.
-    val appEdit: AppOverride? = null
-)
+    val appEdit: AppOverride? = null,
+    // Folders only, Edit's Hide label: the icon shows no label. The name
+    // stays, for the open folder, search and screen readers. Apps and
+    // shortcuts keep theirs in appEdit and shortcutEdit.
+    val hideLabel: Boolean = false
+) {
+    // The label as drawn under the icon. A folder's hidden one is blank, not
+    // gone, so it keeps its line and the icon stays level with its row.
+    val shownLabel: String get() = if (hideLabel) "" else label
+}
 
 // Per-app customization, keyed "userSerial/pkg/cls" in LauncherModel: the
 // drawer entry's. A placed copy of the app draws its icon too unless it has
@@ -188,7 +196,7 @@ data class LauncherPrefs(
     // Drawer tabs as "Name|key1,key2,..." entries; the All tab is implicit.
     val drawerGroups: Set<String> = emptySet(),
     // Line by default.
-    val pageIndicatorStyle: IndicatorStyle = IndicatorStyle.LINE,
+    val pageIndicatorStyle: IndicatorStyle = IndicatorStyle.DOTS,
     // The indicator only shows while the page moves; off keeps it up.
     val pageIndicatorAutoHide: Boolean = true,
     // Indicator color; "" draws it in the labels' color, as the swipe
@@ -234,6 +242,11 @@ data class LauncherPrefs(
     val drawerColumns: Int = 0,
     // Rows for the paged drawer style; 0 = derive from the sheet height.
     val drawerRows: Int = 0,
+    // The landscape grid (#472), set apart from the portrait one as the
+    // reference does. 0 = Auto: the portrait counts, scaled to the wider,
+    // shorter window (DrawerController.columnCount / pageRows).
+    val drawerColumnsLand: Int = 0,
+    val drawerRowsLand: Int = 0,
     // Opening the drawer focuses search and shows the IME; the keyboard goes
     // back down with the sheet on close.
     val drawerAutoKeyboard: Boolean = true,
@@ -429,8 +442,12 @@ data class LauncherPrefs(
     val labelSingleLine: Boolean = true,
     // With two-line labels, drawer and folder rows keep room for a second
     // line even when none of their labels wraps, so every row of icons is
-    // spaced the same (#347). Off by default.
+    // spaced the same (#347). Off by default. labelEvenRows is v0.2.9's one
+    // switch for both, read as both until either page's switch is used
+    // (LabelStyler.evenRowsWrites).
     val labelEvenRows: Boolean = false,
+    val drawerEvenRows: Boolean = false,
+    val folderEvenRows: Boolean = false,
     val dockInfiniteScroll: Boolean = false,
     // Lock dock: nothing in the dock, or in a folder in it, is added, moved or removed.
     val dockLocked: Boolean = false,
@@ -490,7 +507,7 @@ data class LauncherPrefs(
     // Pressing home while already on the default page opens search. Kept for
     // compat: homeButtonAction supersedes it ("" derives from this flag).
     val homeSearch: Boolean = false,
-    // Home re-press action as a GestureAction name; "" = derive from homeSearch.
+    // Home re-press action (HomeButtonAction); "" = derive from homeSearch.
     // The app drawer by default.
     val homeButtonAction: String = "OPEN_DRAWER",
     // On: the first home press returns to the main page and only a second one
@@ -625,8 +642,14 @@ data class DrawerGroup(
     val id: String = name,
     // The store categories (StoreCategories keys) whose apps join this group
     // by themselves, on top of the members picked by hand.
-    val storeCats: Set<String> = emptySet()
+    val storeCats: Set<String> = emptySet(),
+    // A folder's Hide label, as a placed folder has (LauncherItem.hideLabel).
+    // Never set on a tab.
+    val hideLabel: Boolean = false
 ) {
+    // As LauncherItem.shownLabel.
+    val shownLabel: String get() = if (hideLabel) "" else name
+
     val hasCustomIcon: Boolean get() = iconName != null || !iconBase64.isNullOrEmpty()
 
     // A home or dock folder made from this drawer folder (Add to Home, or
@@ -651,8 +674,10 @@ data class DrawerGroup(
     // read parts 0..2, so a FOLDER group degrades to a TAB there. The keep
     // segment is "keep", "move" or absent (null). A custom icon adds pack,
     // name, "raw" and photo after it; none of them can hold a "|". An id
-    // other than the name comes last; an entry without one has its name as
+    // other than the name comes next; an entry without one has its name as
     // its id, so groups stored before ids keep the identity tabs hold them by.
+    // "hide" comes last for a folder whose label is hidden, always after an id
+    // (and after the store categories, if any).
     fun encode(): String {
         val base = "$name|${members.joinToString(",")}|$order|${type.name}|${if (smart) SMART_MARKER else ""}"
         val keep = when (keepInMain) {
@@ -664,9 +689,13 @@ data class DrawerGroup(
         val icon = "${iconPack.orEmpty()}|${iconName.orEmpty()}|$raw|${iconBase64.orEmpty()}"
         val stores = storeCats.sorted().joinToString(",") { StoreCategories.escape(it) }
         return when {
-            // Store categories come after the id, which is then written in full.
+            // Store categories come after the id, which is then written in full;
+            // "hide" follows them (Kilonova's order, upstream has it right
+            // after the id, which decode also accepts).
+            stores.isNotEmpty() && hideLabel -> "$base|$keep|$icon|$id|$stores|$HIDE_MARKER"
             stores.isNotEmpty() -> "$base|$keep|$icon|$id|$stores"
-            // An id other than the name follows every other segment.
+            hideLabel -> "$base|$keep|$icon|$id|$HIDE_MARKER"
+            // An id other than the name follows the segments before it.
             id != name -> "$base|$keep|$icon|$id"
             hasCustomIcon -> "$base|$keep|$icon"
             keepInMain == null -> base
@@ -686,6 +715,7 @@ data class DrawerGroup(
         private const val ID_FIELD = 10
         private const val RAW_MARKER = "raw"
         private const val STORE_FIELD = 11
+        private const val HIDE_MARKER = "hide"
         private const val ID_PREFIX = "#"
 
         // A fresh id: "#" and 12 random hex digits, never a ',' or
@@ -729,7 +759,8 @@ data class DrawerGroup(
                 iconRaw = parts.getOrNull(ICON_RAW_FIELD) == RAW_MARKER,
                 id = if (legacy != null) name else parts.getOrNull(ID_FIELD)?.takeIf { it.isNotBlank() } ?: name,
                 storeCats = (legacy.orEmpty() + "," + parts.getOrNull(STORE_FIELD).orEmpty()).split(',')
-                    .filter { it.isNotBlank() }.map { StoreCategories.unescape(it) }.toSet()
+                    .filter { it.isNotBlank() && it != HIDE_MARKER }.map { StoreCategories.unescape(it) }.toSet(),
+                hideLabel = parts.drop(STORE_FIELD).contains(HIDE_MARKER)
             )
         }
     }

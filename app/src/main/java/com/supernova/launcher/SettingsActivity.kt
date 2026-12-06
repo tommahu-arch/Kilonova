@@ -21,6 +21,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
@@ -48,18 +49,20 @@ import com.supernova.launcher.databinding.ItemIconPackChoiceBinding
 import com.supernova.launcher.databinding.ItemIconShapeBinding
 import com.supernova.launcher.databinding.SheetIconPackBinding
 import com.supernova.launcher.databinding.SheetIconShapeBinding
-import com.supernova.launcher.gesture.Gesture
 import com.supernova.launcher.gesture.GestureAction
 import com.supernova.launcher.gesture.GestureBinding
 import com.supernova.launcher.gesture.GestureDefaults
+import com.supernova.launcher.gesture.HomeButtonAction
 import com.supernova.launcher.notification.SupernovaNotificationListener
 import com.supernova.launcher.ui.Animations
 import com.supernova.launcher.ui.ChoiceMenu
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.LabelStyler
 import com.supernova.launcher.ui.LauncherViewModel
+import com.supernova.launcher.ui.Steppers
 import com.supernova.launcher.ui.dp
 import com.supernova.launcher.ui.followLauncherAnimations
+import com.supernova.launcher.ui.reason
 import com.supernova.launcher.ui.settings.ColorSheet
 import com.supernova.launcher.ui.settings.EnumLabels
 import com.supernova.launcher.ui.settings.PreviewController
@@ -248,7 +251,7 @@ class SettingsActivity : AppCompatActivity() {
             }.onFailure {
                 Toast.makeText(
                     this@SettingsActivity,
-                    getString(R.string.labs_export_icons_failed, it.message ?: "unknown"),
+                    getString(R.string.labs_export_icons_failed, it.reason(this@SettingsActivity)),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -257,14 +260,14 @@ class SettingsActivity : AppCompatActivity() {
 
     // Contacts search is useless without the permission: a denied request
     // flips the pref back off so the toggle reflects reality.
-    // A gesture waiting on an app's shortcut screen (the action picker's
-    // Shortcuts tab).
-    private var pendingGestureShortcut: Gesture? = null
+    // What saves the pick waiting on an app's shortcut screen (the action
+    // picker's Shortcuts tab): a gesture's, or the Home button's.
+    private var pendingShortcutPick: ((GestureBinding) -> Unit)? = null
 
     private val createGestureShortcut =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val gesture = pendingGestureShortcut ?: return@registerForActivityResult
-            pendingGestureShortcut = null
+            val save = pendingShortcutPick ?: return@registerForActivityResult
+            pendingShortcutPick = null
             if (result.resultCode != RESULT_OK) return@registerForActivityResult
             val created = result.data?.let { com.supernova.launcher.ui.CreatedShortcuts.read(this, it) }
             val binding = when (created) {
@@ -277,7 +280,7 @@ class SettingsActivity : AppCompatActivity() {
                     return@registerForActivityResult
                 }
             }
-            viewModel.setGestureBinding(gesture, binding)
+            save(binding)
         }
 
     // The test badge's notification, on Android 13+ where posting one is a
@@ -568,7 +571,14 @@ class SettingsActivity : AppCompatActivity() {
                 }
             },
             showAutoBackups = ::showAutoBackups,
-            editGesture = ::showActionPicker,
+            editGesture = { gesture ->
+                showActionPicker(getString(EnumLabels.of(gesture)), GestureDefaults.pickerActions) {
+                    viewModel.setGestureBinding(gesture, it)
+                }
+            },
+            editHomeButton = {
+                showActionPicker(getString(R.string.home_button_action), HomeButtonAction.choices, ::saveHomeButton)
+            },
             pickLockMethod = ::showLockMethodPicker,
             editHiddenApps = ::showHiddenAppsPicker,
             backupLocation = backup::pickFolder,
@@ -739,10 +749,10 @@ class SettingsActivity : AppCompatActivity() {
                         if (shownTitle != null) {
                             currentSection = sections.firstOrNull { it.title == shownTitle }
                         }
-                        // The root's rows capture their section objects, so
-                        // it re-renders too: a cold start loads the cards
-                        // after the root is up, and its Cards row would
-                        // otherwise open the stale, empty section.
+                        // An open section shows its new rows. The root keeps
+                        // its rows (#460): they look their section up by
+                        // title when tapped, so a cold start's late cards
+                        // never leave the Cards row on the stale, empty one.
                         if (!searchActive) render()
                     }
                     binding.settingsRecycler.followLauncherAnimations(state.prefs)
@@ -776,11 +786,12 @@ class SettingsActivity : AppCompatActivity() {
     // over the theme background, else the styled surface lifted toward white
     // (a lot on a light one, a touch on a dark one).
     private fun applySettingsSurface(prefs: LauncherPrefs) {
-        val surface = Styles.resolve(this, prefs).of(SurfaceId.SETTINGS).surface
+        val resolved = Styles.resolve(this, prefs).of(SurfaceId.SETTINGS)
+        val surface = resolved.surface
+        pageSurface = surface
         binding.root.setBackgroundColor(surface)
         // The clock sits on this background: dark icons on a light one, like
-        // a yellow Background in dark mode (#281). The navigation bar sits on
-        // the unstyled tab bar and keeps the theme's.
+        // a yellow Background in dark mode (#281).
         WindowCompat.getInsetsController(window, binding.root).isAppearanceLightStatusBars =
             androidx.core.graphics.ColorUtils.calculateLuminance(surface or OPAQUE) > HALF
         groupCards.cardColor = when {
@@ -798,6 +809,50 @@ class SettingsActivity : AppCompatActivity() {
         )
         binding.settingsRecycler.invalidateItemDecorations()
         groupsPane?.cardColor = groupCards.cardColor
+        styleTabBar(surface, resolved.text)
+    }
+
+    // The page colour the navigation bar sits on where the tab bar is hidden.
+    private var pageSurface = 0
+
+    // The theme's tab colours, kept for the selected tab's accent.
+    private val themeTabColors by lazy { binding.tabSettings.textColors }
+
+    // The Settings/Style bar takes the settings colours too (#364): a
+    // styled background gives it the cards' shade, and the tab that isn't
+    // current the settings text. Unstyled, it keeps the theme's own shade.
+    private fun styleTabBar(surface: Int, text: Int) {
+        // Unstyled, the theme's own shades, True black's included. (Kilonova modification.)
+        val unstyled = surface == com.supernova.launcher.ui.theme.ThemeEngine.backgroundColor(this, viewModel.state.value.prefs)
+        val plate = if (unstyled) {
+            com.google.android.material.color.MaterialColors.getColor(binding.root, R.attr.lookNav)
+        } else {
+            groupCards.cardColor
+        }
+        ((binding.settingsTabs.background?.mutate() as? android.graphics.drawable.LayerDrawable)
+            ?.getDrawable(0) as? android.graphics.drawable.GradientDrawable)?.setColor(plate)
+        val selected = themeTabColors.getColorForState(intArrayOf(android.R.attr.state_selected), 0)
+        val idle = androidx.core.graphics.ColorUtils.setAlphaComponent(text, TAB_TEXT_ALPHA)
+        val colors = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+            intArrayOf(selected, idle)
+        )
+        for (tab in listOf(binding.tabSettings, binding.tabStyle)) {
+            tab.setTextColor(colors)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(tab, colors)
+        }
+        tabPlate = plate
+        applyNavButtons()
+    }
+
+    private var tabPlate = 0
+
+    // The navigation buttons read against what they sit on: the tab bar on
+    // the two root lists, the page on a section (#364).
+    private fun applyNavButtons() {
+        val under = if (binding.settingsTabs.isVisible) tabPlate else pageSurface
+        WindowCompat.getInsetsController(window, binding.root).isAppearanceLightNavigationBars =
+            androidx.core.graphics.ColorUtils.calculateLuminance(under or OPAQUE) > HALF
     }
 
     override fun onResume() {
@@ -963,23 +1018,36 @@ class SettingsActivity : AppCompatActivity() {
             rootItems()
         } else {
             // The pinned pane owns the preview (F2); the list keeps the rest.
-            if (bindPreviewPane(section)) {
-                section.items.filterNot { it is SettingItem.Preview }
-            } else {
-                section.items
-            }
+            // That holds while the preview is hidden too: the Dock page opened
+            // with the dock off would otherwise show it twice once the dock
+            // is turned on, in the pane and as a row (#445).
+            bindPreviewPane(section)
+            section.items.filterNot { it is SettingItem.Preview }
         }
         if (section == null) bindPreviewPane(null)
         adapter.submit(items, viewModel.state.value.prefs, page = section?.title ?: 0, tiled = section == null)
     }
 
-    // The root list, grouped: Set as default launcher on a card of its own,
-    // then the sections in three labelled cards. A section no group names
-    // (a new one) joins the last card, so it is never lost from the list.
+    // The root list's rows, kept while the same sections show. The adapter
+    // keys its stable ids by row object, so fresh rows on every render
+    // (each resume, a screen off/on, the cards loading) faded the whole
+    // list out and back in (#460). The rows read their subtitles at bind
+    // time and their sections at tap time, so kept rows stay current.
+    private var rootList: Pair<List<Int>, List<SettingItem>>? = null
+
     private fun rootItems(): List<SettingItem> {
         val shown = sections.filter {
             it.items.isNotEmpty() && it.title !in subPageParents
         }
+        val key = shown.map { it.title }
+        rootList?.let { (titles, rows) -> if (titles == key) return rows }
+        return buildRootItems(shown).also { rootList = key to it }
+    }
+
+    // The root list, grouped: Default launcher on a card of its own,
+    // then the sections in three labelled cards. A section no group names
+    // (a new one) joins the last card, so it is never lost from the list.
+    private fun buildRootItems(shown: List<SettingsSection>): List<SettingItem> {
         val groups = listOf(
             R.string.settings_group_screens to listOf(
                 R.string.settings_section_home, R.string.settings_section_dock, R.string.settings_section_drawer,
@@ -997,7 +1065,7 @@ class SettingsActivity : AppCompatActivity() {
         return buildList {
             add(
                 SettingItem.SectionLink(
-                    R.string.set_default_launcher,
+                    R.string.default_launcher,
                     icon = R.drawable.ic_settings_default,
                     subtitle = { defaultLauncherLabel() },
                     onClick = {
@@ -1026,6 +1094,9 @@ class SettingsActivity : AppCompatActivity() {
                         )
                     )
                 }
+                // Language heads the App card (#462): a choice of its own,
+                // not a section; Android 12 and older only.
+                if (label == R.string.settings_group_app && AppLanguage.offered) add(languageLink())
                 members.forEach { add(sectionLink(it)) }
             }
             add(restartLink())
@@ -1036,11 +1107,50 @@ class SettingsActivity : AppCompatActivity() {
     // restart from outside, so the root list offers it directly.
     private fun restartLink(): SettingItem.SectionLink =
         SettingItem.SectionLink(
-            R.string.restart_supernova,
+            R.string.restart_link,
             icon = R.drawable.ic_settings_restart,
             subtitle = { getString(R.string.restart_supernova_subtitle) },
             onClick = ::confirmRestart
         )
+
+    // Supernova's language, apart from the phone's (#462, AppLanguage):
+    // the phone's, or one of those the app ships, each named in itself.
+    // Android 13 and later have this in the phone's own app settings.
+    private fun languageLink(): SettingItem.SectionLink =
+        SettingItem.SectionLink(
+            R.string.app_language,
+            icon = R.drawable.ic_settings_language,
+            subtitle = { AppLanguage.current()?.let(AppLanguage::nameOf) ?: getString(R.string.app_language_system) },
+            onClick = ::pickLanguage
+        )
+
+    private fun pickLanguage() {
+        val languages = AppLanguage.LANGUAGES
+        val current = AppLanguage.current()
+        val labels = listOf(getString(R.string.app_language_system)) + languages.map { it.name }
+        // A language set from outside (adb) that Supernova doesn't ship
+        // ticks nothing.
+        val selected = if (current == null) 0 else AppLanguage.indexOf(current).let { if (it < 0) -1 else it + 1 }
+        showChoice(R.string.app_language, labels, selected) { which ->
+            AppLanguage.set(this, languages.getOrNull(which - 1)?.tag)
+        }
+    }
+
+    // Language is on the root list, outside the catalogue the search index
+    // reads, so it is matched here. The English word finds it too, in
+    // whatever language the app is showing.
+    private fun languageHit(query: String): SettingItem.Row? {
+        val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+        val title = getString(R.string.app_language)
+        val haystack = "${title.lowercase()} language"
+        if (!AppLanguage.offered || words.isEmpty() || !words.all { haystack.contains(it) }) return null
+        return SettingItem.Row(
+            R.string.app_language,
+            subtitle = { getString(R.string.settings) },
+            onClick = { navigateTo(0, R.string.app_language) },
+            titleText = title
+        )
+    }
 
     private fun sectionLink(s: SettingsSection): SettingItem.SectionLink =
         SettingItem.SectionLink(
@@ -1048,7 +1158,9 @@ class SettingsActivity : AppCompatActivity() {
             icon = sectionIcon(s.title),
             subtitle = { sectionSubtitle(s.title) },
             onClick = {
-                currentSection = s
+                // The catalogue is rebuilt when the cards change; the kept
+                // row opens the section as it is now.
+                currentSection = sections.firstOrNull { it.title == s.title } ?: s
                 render()
             }
         )
@@ -1071,6 +1183,7 @@ class SettingsActivity : AppCompatActivity() {
         if (binding.settingsTabs.isVisible != root) {
             binding.settingsTabs.isVisible = root
             ViewCompat.requestApplyInsets(binding.root)
+            applyNavButtons()
         }
         // A page opened from the main list takes the keyboard down, whether
         // or not the pill still holds focus (a tap on a row can take it
@@ -1170,8 +1283,9 @@ class SettingsActivity : AppCompatActivity() {
         val input = if (currentSection == null) binding.rootSearchInput else binding.settingsSearchInput
         val query = input.text?.toString().orEmpty()
         val found = searchIndex.search(query, viewModel.state.value.prefs, limit = 40)
+        val language = languageHit(query)
         // A query that finds nothing says so, rather than leave a blank list.
-        if (found.isEmpty() && query.isNotBlank()) {
+        if (found.isEmpty() && language == null && query.isNotBlank()) {
             return listOf(
                 SettingItem.Row(
                     0,
@@ -1181,7 +1295,7 @@ class SettingsActivity : AppCompatActivity() {
                 )
             )
         }
-        return found.map { hit ->
+        return listOfNotNull(language) + found.map { hit ->
             val entry = hit.entry
             // The entry's own name: a control found inside a row (the Label
             // card's size) is listed as itself and leads to that row. A row
@@ -1300,15 +1414,26 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // A row of the open page into view, flashed as a search landing is: where
-    // a greyed row that waits on it sends a tap (#323).
+    // a greyed row that waits on it sends a tap (#323). A row already in full
+    // view only flashes: the list stays where it is (#406).
     private fun showRow(@androidx.annotation.StringRes title: Int) {
-        val position = adapter.positionOf(title)
+        val position = adapter.reveal(title)
         if (position < 0) return
-        adapter.setHighlight(title)
-        (binding.settingsRecycler.layoutManager as? LinearLayoutManager)
-            ?.scrollToPositionWithOffset(position, dp(72))
+        if (!fullyInView(position)) {
+            (binding.settingsRecycler.layoutManager as? LinearLayoutManager)
+                ?.scrollToPositionWithOffset(position, dp(72))
+        }
         // A payload rebinds the row in place, so the flash isn't crossfaded.
         adapter.notifyItemChanged(position, SHOW_ROW)
+    }
+
+    // Whether all of a row shows, clear of the group label stuck over the
+    // top. A row just unfolded isn't laid out yet, so it doesn't.
+    private fun fullyInView(position: Int): Boolean {
+        val list = binding.settingsRecycler
+        if (list.hasPendingAdapterUpdates()) return false
+        val row = list.findViewHolderForAdapterPosition(position)?.itemView
+        return row != null && row.top >= stickyLabels.coveredTo && row.bottom <= list.height
     }
 
     private fun navigateTo(sectionTitleRes: Int, itemTitleRes: Int, flash: Boolean = true) {
@@ -1433,10 +1558,8 @@ class SettingsActivity : AppCompatActivity() {
 
     // The action picker: the launcher's actions, any app (hidden ones
     // too) or one of its shortcuts, or an app's shortcut screen.
-    private fun showActionPicker(gesture: Gesture) {
-        com.supernova.launcher.ui.ActionPickerSheet.show(
-            this, viewModel, getString(EnumLabels.of(gesture)), GestureDefaults.pickerActions
-        ) { pick ->
+    private fun showActionPicker(title: String, actions: List<GestureAction>, save: (GestureBinding) -> Unit) {
+        com.supernova.launcher.ui.ActionPickerSheet.show(this, viewModel, title, actions) { pick ->
             val binding = when (pick) {
                 com.supernova.launcher.ui.ActionPick.None -> GestureBinding(GestureAction.NONE)
                 is com.supernova.launcher.ui.ActionPick.Action -> GestureBinding(pick.action)
@@ -1452,19 +1575,29 @@ class SettingsActivity : AppCompatActivity() {
                     payload = "${pick.app.packageName}|${pick.shortcutId}@${pick.app.userSerial}",
                     label = pick.label
                 )
+                // Only a folder's own swipe rows offer this: there is no
+                // folder for a gesture to open an item of.
+                is com.supernova.launcher.ui.ActionPick.FolderItem -> return@show
                 is com.supernova.launcher.ui.ActionPick.Legacy -> {
-                    pendingGestureShortcut = gesture
+                    pendingShortcutPick = save
                     runLogged("open shortcut creator") {
                         createGestureShortcut.launch(Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(pick.component))
                     }.onFailure {
-                        pendingGestureShortcut = null
+                        pendingShortcutPick = null
                         Toast.makeText(this, R.string.launch_failed, Toast.LENGTH_SHORT).show()
                     }
                     return@show
                 }
             }
-            viewModel.setGestureBinding(gesture, binding)
+            save(binding)
         }
+    }
+
+    private fun saveHomeButton(binding: GestureBinding) {
+        viewModel.set(Pref.homeButtonAction, GestureDefaults.encodeBinding(binding))
+        // Mirror the legacy pref so old builds and backups derive the same
+        // behavior, like badgeStyle keeps badgeCounts in sync.
+        viewModel.set(Pref.homeSearch, binding.action == GestureAction.OPEN_SEARCH)
     }
 
     // Icon shape: a sheet of every shape drawn as itself, so the choice is
@@ -1549,14 +1682,16 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         fun wireCorner(index: Int, minus: android.view.View, plus: android.view.View) {
-            minus.setOnClickListener {
-                radii[index] = (radii[index] - RADIUS_STEP).coerceAtLeast(0)
+            // Held, a stepper keeps going until the corner is round or square.
+            fun nudge(delta: Int): Boolean {
+                val target = (radii[index] + delta).coerceIn(0, 100)
+                if (target == radii[index]) return false
+                radii[index] = target
                 refresh()
+                return true
             }
-            plus.setOnClickListener {
-                radii[index] = (radii[index] + RADIUS_STEP).coerceAtMost(100)
-                refresh()
-            }
+            Steppers.hold(minus, { nudge(-RADIUS_STEP) })
+            Steppers.hold(plus, { nudge(RADIUS_STEP) })
             cutToggles[index].setOnClickListener {
                 cuts[index] = CornerCut.entries[(cuts[index].ordinal + 1) % CornerCut.entries.size]
                 refresh()
@@ -1618,10 +1753,17 @@ class SettingsActivity : AppCompatActivity() {
         val most = com.supernova.launcher.data.GridLimits.desktop(prefs)
         val mostRows = maxOf(most, prefs.gridRows)
         val mostCols = maxOf(most, prefs.gridCols)
-        dialogBinding.rowsUp.setOnClickListener { rows = (rows + 1).coerceAtMost(mostRows); refresh() }
-        dialogBinding.rowsDown.setOnClickListener { rows = (rows - 1).coerceAtLeast(2); refresh() }
-        dialogBinding.colsUp.setOnClickListener { cols = (cols + 1).coerceAtMost(mostCols); refresh() }
-        dialogBinding.colsDown.setOnClickListener { cols = (cols - 1).coerceAtLeast(2); refresh() }
+        fun nudge(current: Int, delta: Int, least: Int, most: Int, set: (Int) -> Unit): Boolean {
+            val target = (current + delta).coerceIn(least, most)
+            if (target == current) return false
+            set(target)
+            refresh()
+            return true
+        }
+        Steppers.hold(dialogBinding.rowsUp, { nudge(rows, 1, 2, mostRows) { rows = it } })
+        Steppers.hold(dialogBinding.rowsDown, { nudge(rows, -1, 2, mostRows) { rows = it } })
+        Steppers.hold(dialogBinding.colsUp, { nudge(cols, 1, 2, mostCols) { cols = it } })
+        Steppers.hold(dialogBinding.colsDown, { nudge(cols, -1, 2, mostCols) { cols = it } })
         dialogBinding.subgridCheck.isChecked = prefs.subgrid
         dialogBinding.subgridToggle.setOnClickListener { dialogBinding.subgridCheck.toggle() }
         refresh()
@@ -1639,44 +1781,100 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // The drawer twin of the desktop grid dialog, on the same layout: rows
-    // and columns step down to 0 = Auto (both apply to the two grid styles); the subgrid switch has no drawer meaning
-    // and hides. Only OK commits.
+    // and columns step down to 0 = Auto (both apply to the two grid styles);
+    // the subgrid switch has no drawer meaning and hides. Portrait and
+    // landscape each keep a grid, as the reference's dialog does (#472): a
+    // switch on top picks which one the steppers edit, starting on the
+    // orientation the screen is in. Only OK commits, both grids at once.
     private fun showDrawerGridDialog() {
         val dialogBinding = DialogDesktopGridBinding.inflate(layoutInflater)
         val prefs = viewModel.state.value.prefs
-        var rows = prefs.drawerRows
-        var cols = prefs.drawerColumns
+        // [rows, columns] per orientation.
+        val portrait = intArrayOf(prefs.drawerRows, prefs.drawerColumns)
+        val landscape = intArrayOf(prefs.drawerRowsLand, prefs.drawerColumnsLand)
+        val sidewaysNow = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        var editing = if (sidewaysNow) landscape else portrait
         dialogBinding.gridPreview.cellColor = (0x30 shl 24) or (getColor(R.color.textPrimary) and 0xFFFFFF)
         dialogBinding.subgridRow.visibility = View.GONE
         val auto = getString(R.string.drawer_columns_auto)
+        // The phone-shaped box's long and short sides, as the layout has it.
+        val boxSides = dialogBinding.gridPreviewBox.layoutParams.let { it.height to it.width }
+        dialogBinding.gridNote.visibility = View.VISIBLE
 
         fun refresh() {
-            dialogBinding.rowsValue.text = rows.takeIf { it > 0 }?.toString() ?: auto
-            dialogBinding.colsValue.text = cols.takeIf { it > 0 }?.toString() ?: auto
-            // Preview the effective grid; Auto renders a representative one.
-            dialogBinding.gridPreview.set(
-                rows.takeIf { it > 0 } ?: 6,
-                cols.takeIf { it > 0 } ?: 4
-            )
+            val sideways = editing === landscape
+            dialogBinding.rowsValue.text = editing[0].takeIf { it > 0 }?.toString() ?: auto
+            dialogBinding.colsValue.text = editing[1].takeIf { it > 0 }?.toString() ?: auto
+            previewDrawerGrid(dialogBinding, editing[0], editing[1], sideways, boxSides)
+            dialogBinding.gridNote.text = drawerGridNote(sideways)
         }
-        val mostRows = maxOf(com.supernova.launcher.data.GridLimits.drawerRows(prefs), prefs.drawerRows)
-        val mostCols = maxOf(com.supernova.launcher.data.GridLimits.drawerColumns(prefs), prefs.drawerColumns)
-        dialogBinding.rowsUp.setOnClickListener { rows = (rows + 1).coerceAtMost(mostRows); refresh() }
-        dialogBinding.rowsDown.setOnClickListener { rows = (rows - 1).coerceAtLeast(0); refresh() }
-        dialogBinding.colsUp.setOnClickListener { cols = (cols + 1).coerceAtMost(mostCols); refresh() }
-        dialogBinding.colsDown.setOnClickListener { cols = (cols - 1).coerceAtLeast(0); refresh() }
+        val mostRows = maxOf(
+            com.supernova.launcher.data.GridLimits.drawerRows(prefs), prefs.drawerRows, prefs.drawerRowsLand
+        )
+        val mostCols = maxOf(
+            com.supernova.launcher.data.GridLimits.drawerColumns(prefs), prefs.drawerColumns, prefs.drawerColumnsLand
+        )
+        fun nudge(index: Int, delta: Int, most: Int): Boolean {
+            val current = editing[index]
+            val target = (current + delta).coerceIn(0, most)
+            if (target == current) return false
+            editing[index] = target
+            refresh()
+            return true
+        }
+        Steppers.hold(dialogBinding.rowsUp, { nudge(0, 1, mostRows) })
+        Steppers.hold(dialogBinding.rowsDown, { nudge(0, -1, mostRows) })
+        Steppers.hold(dialogBinding.colsUp, { nudge(1, 1, mostCols) })
+        Steppers.hold(dialogBinding.colsDown, { nudge(1, -1, mostCols) })
+        dialogBinding.gridOrientation.visibility = View.VISIBLE
+        dialogBinding.gridOrientation.check(
+            if (editing === landscape) R.id.gridLandscape else R.id.gridPortrait
+        )
+        dialogBinding.gridOrientation.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            editing = if (id == R.id.gridLandscape) landscape else portrait
+            refresh()
+        }
         refresh()
 
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.drawer_grid)
-            .setMessage(R.string.drawer_grid_rows_note)
             .setView(dialogBinding.root)
             .setPositiveButton(R.string.ok) { _, _ ->
-                viewModel.set(Pref.drawerRows, rows)
-                viewModel.set(Pref.drawerColumns, cols)
+                viewModel.set(Pref.drawerRows, portrait[0])
+                viewModel.set(Pref.drawerColumns, portrait[1])
+                viewModel.set(Pref.drawerRowsLand, landscape[0])
+                viewModel.set(Pref.drawerColumnsLand, landscape[1])
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    // The drawer grid dialog's preview: the box turns with the screen it
+    // stands for, and shows the effective grid; Auto renders a
+    // representative one. boxSides: the box's long and short side.
+    private fun previewDrawerGrid(
+        binding: DialogDesktopGridBinding,
+        rows: Int,
+        cols: Int,
+        sideways: Boolean,
+        boxSides: Pair<Int, Int>
+    ) {
+        val (long, short) = boxSides
+        binding.gridPreviewBox.updateLayoutParams {
+            width = if (sideways) long else short
+            height = if (sideways) short else long
+        }
+        binding.gridPreview.set(
+            rows.takeIf { it > 0 } ?: if (sideways) AUTO_PREVIEW_SHORT else AUTO_PREVIEW_ROWS,
+            cols.takeIf { it > 0 } ?: if (sideways) AUTO_PREVIEW_LONG else AUTO_PREVIEW_COLS
+        )
+    }
+
+    // The landscape grid adds what its Auto means.
+    private fun drawerGridNote(landscape: Boolean): String {
+        val rows = getString(R.string.drawer_grid_rows_note)
+        return if (landscape) rows + "\n\n" + getString(R.string.drawer_grid_land_note) else rows
     }
 
     // Folder icon appearance: shape + outline/window-color toggles, all
@@ -1826,35 +2024,12 @@ class SettingsActivity : AppCompatActivity() {
         }
         val format = java.text.DateFormat.getDateTimeInstance()
         val labels = backups.map { file ->
-            val stamp = file.name.removePrefix("layout-").removeSuffix(".json").toLongOrNull()
+            val stamp = file.name.removePrefix("layout-").removeSuffix(".json").substringBefore('-').toLongOrNull()
             if (stamp != null) format.format(java.util.Date(stamp)) else file.name
         }.toTypedArray()
 
         showChoice(R.string.auto_backups, labels, -1) { which ->
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.restore_backup_q)
-                .setMessage(labels[which])
-                .setPositiveButton(R.string.restore) { _, _ ->
-                    lifecycleScope.launch {
-                        runLogged("restore automatic backup") { viewModel.restoreAutoBackup(backups[which]) }
-                            .onSuccess {
-                                Toast.makeText(
-                                    this@SettingsActivity,
-                                    it.summary(resources),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            .onFailure {
-                                Toast.makeText(
-                                    this@SettingsActivity,
-                                    getString(R.string.backup_import_failed, it.message ?: "unknown"),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                    }
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
+            backup.pickAutomaticBackup(backups[which], labels[which])
         }
     }
 
@@ -1878,7 +2053,7 @@ class SettingsActivity : AppCompatActivity() {
             }.onFailure {
                 Toast.makeText(
                     this@SettingsActivity,
-                    getString(R.string.backup_export_failed, it.message ?: "unknown"),
+                    getString(R.string.backup_export_failed, it.reason(this@SettingsActivity)),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1933,7 +2108,8 @@ class SettingsActivity : AppCompatActivity() {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(Intent.createChooser(send, getString(R.string.crash_log_share)))
         }.onFailure {
-            Toast.makeText(this, getString(R.string.crash_log_share_failed, it.message ?: "unknown"), Toast.LENGTH_LONG)
+            val text = getString(R.string.crash_log_share_failed, it.reason(this@SettingsActivity))
+            Toast.makeText(this, text, Toast.LENGTH_LONG)
                 .show()
         }
     }
@@ -2015,12 +2191,12 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun confirmResetHiddenLabels() {
         if (viewModel.hiddenLabels().total == 0) {
-            Toast.makeText(this, R.string.reset_hidden_labels_none_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.reset_hidden_labels_empty, Toast.LENGTH_SHORT).show()
             return
         }
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.reset_hidden_labels)
-            .setMessage(R.string.reset_hidden_labels_message)
+            .setMessage(R.string.reset_hidden_labels_confirm)
             .setPositiveButton(R.string.reset) { _, _ -> viewModel.resetHiddenLabels() }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -2052,7 +2228,7 @@ class SettingsActivity : AppCompatActivity() {
                         .onFailure {
                             Toast.makeText(
                                 this@SettingsActivity,
-                                getString(R.string.reset_failed, it.message ?: "unknown"),
+                                getString(R.string.reset_failed, it.reason(this@SettingsActivity)),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -2123,12 +2299,7 @@ class SettingsActivity : AppCompatActivity() {
                 Diagnostics.note("badge test", SupernovaNotificationListener.report(app))
             }, BADGE_REPORT_DELAY_MS)
         }
-        when {
-            !posted -> Toast.makeText(this, R.string.badge_test_blocked, Toast.LENGTH_LONG).show()
-            // Posted, but nothing will show it.
-            !viewModel.state.value.prefs.badges ->
-                Toast.makeText(this, R.string.badge_test_badges_off, Toast.LENGTH_LONG).show()
-        }
+        if (!posted) Toast.makeText(this, R.string.badge_test_blocked, Toast.LENGTH_LONG).show()
     }
 
     // "badge everything", so the dialog opens fully checked and re-checking
@@ -2262,7 +2433,7 @@ class SettingsActivity : AppCompatActivity() {
             surface = surface,
             labels = labels,
             selected = selected,
-            animate = Animations.enabled(viewModel.state.value.prefs),
+            speed = Animations.factor(viewModel.state.value.prefs),
             alignToAnchorEnd = true,
             swatches = extras.swatches,
             onPick = onPick
@@ -2497,6 +2668,12 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val DISABLED_ALPHA = 0.38f
+        // The drawer grid preview at Auto: portrait rows and columns, and the
+        // landscape box's short and long side.
+        private const val AUTO_PREVIEW_ROWS = 6
+        private const val AUTO_PREVIEW_COLS = 4
+        private const val AUTO_PREVIEW_SHORT = 3
+        private const val AUTO_PREVIEW_LONG = 7
         private const val BADGE_REPORT_DELAY_MS = 2000L
 
         // Lines a tick box up with the dialog message's 24dp text edge.
@@ -2527,6 +2704,7 @@ class SettingsActivity : AppCompatActivity() {
         // white they are lifted from it, light or dark.
         private const val OPAQUE = 0xFF000000.toInt()
         private const val HALF = 0.5
+        private const val TAB_TEXT_ALPHA = 0xB3
         private const val CARD_LIFT_LIGHT = 0.7f
         private const val CARD_LIFT_DARK = 0.06f
         // The icon pack sheet: its rows' text inset, the preview icons, and

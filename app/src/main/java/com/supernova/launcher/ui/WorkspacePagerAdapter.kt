@@ -140,6 +140,10 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
 
     fun isAddPage(position: Int): Boolean = addSlot && realPage(position) == pageCount
 
+    // While looping, the last position of each copy scrolls onto the next
+    // copy's first page: the wrap from the last page round to the first.
+    fun wrapsAfter(position: Int): Boolean = looping && realPage(position) == span - 1
+
     // Target position for a programmatic jump to a real page: the middle copy
     // while looping, the page itself otherwise.
     fun centerPosition(realPage: Int): Int {
@@ -348,12 +352,14 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
             .sortedBy { it.id }
             .joinToString(";") {
                 "${it.id}:${it.cellX},${it.cellY},${it.spanX},${it.spanY},${it.halfCells}," +
-                    "${it.workspaceX},${it.workspaceY},${it.label}," +
+                    "${it.workspaceX},${it.workspaceY},${it.label},${it.hideLabel}," +
+                    // An app that switched its launcher activity draws another icon (#433).
+                    "${it.packageName}/${it.className}," +
                     "${it.swipeAction},${it.swipeActionDown},${it.swipeToOpen},${it.tapAction},${it.widgetPadding}," +
                     // A restored widget's new id swaps its placeholder for the real view.
                     "${it.appWidgetId}" +
-                    // Pausing work apps greys their icons.
-                    PausedIcon.mark(state, it.userSerial) +
+                    // Pausing an app greys its icon.
+                    PausedIcon.mark(state, it) +
                     FolderIconDrawable.customIconKey(it) +
                     // A folder's icon is drawn from its members, which live
                     // in the FOLDER container: an app dropped in from the
@@ -396,15 +402,7 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
     }
 
     private fun folderSignature(state: LauncherUiState, folderId: String): String =
-        state.model.items
-            .filter { it.container == ContainerType.FOLDER && it.folderId == folderId }
-            .sortedBy { it.rank }
-            .joinToString(",", prefix = "[", postfix = "]") {
-                // A shortcut member's Edit changes its tile in the preview.
-                "${it.id}:${it.packageName}/${it.className}/${it.shortcutEdit?.hashCode()}" +
-                    "/${it.appEdit?.hashCode()}" +
-                    PausedIcon.mark(state, it.userSerial)
-            }
+        FolderPreviewKey.of(state, folderId)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
@@ -600,6 +598,11 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
                         if (hypot(event.x - lastTouchX, event.y - lastTouchY) > touchSlop) {
                             view.cancelLongPress()
                         }
+                    // The lift of a stream the page took itself, before the
+                    // click below runs: the wallpaper may want this tap
+                    // (#379), and the page decides (onPageTap).
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_POINTER_UP -> canvas.onPageTap(event)
                 }
                 false
             }
