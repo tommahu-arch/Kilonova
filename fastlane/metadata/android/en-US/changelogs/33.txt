@@ -1,0 +1,10 @@
+Upstream Supernova 0.3.0 to 0.3.2 merged in.
+
+- Eight more languages, with a language picker in Settings
+- Folders open out of their icon; faster, smoother animations
+- Up to 100 pages; tap a page dot to jump
+- Folders inside folders on the home screen and dock
+- Feed widgets can fill the screen
+- Icon packs apply their backs, gloss and masks
+- Landscape drawer grid and keyboard on tablets
+- Lock dock also covers folders inside dock folders

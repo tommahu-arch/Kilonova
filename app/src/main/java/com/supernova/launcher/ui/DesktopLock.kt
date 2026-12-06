@@ -9,16 +9,19 @@ import com.supernova.launcher.R
 // first, so a refusal always says why rather than doing nothing.
 object DesktopLock {
 
-    // Lock dock: an item in the dock, or in a folder in it, stays where it is.
+    // Lock dock: an item in the dock, or anywhere inside a folder in it (a
+    // folder inside that folder too), stays where it is.
     fun dockLocks(
         prefs: com.supernova.launcher.data.LauncherPrefs,
         model: com.supernova.launcher.data.LauncherModel,
         item: com.supernova.launcher.data.LauncherItem?
     ): Boolean {
         if (!prefs.dockLocked || item == null) return false
-        if (item.container == com.supernova.launcher.data.ContainerType.DOCK) return true
-        val parent = item.folderId?.let { id -> model.items.firstOrNull { it.id == id } }
-        return parent?.container == com.supernova.launcher.data.ContainerType.DOCK
+        // Seen ids end a chain of folders that loops back on itself.
+        val seen = HashSet<String>()
+        return generateSequence(item) { child ->
+            child.folderId?.takeIf(seen::add)?.let { id -> model.items.firstOrNull { it.id == id } }
+        }.any { it.container == com.supernova.launcher.data.ContainerType.DOCK }
     }
 
     // True, with the "locked" message, when the layout is locked.

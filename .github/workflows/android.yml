@@ -1,0 +1,74 @@
+name: Android checks
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    # Emulator restarts can add about ten minutes: see the script.
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Android build platform
+        # sdkmanager is installed on the runner but not on PATH.
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+      - name: Run unit tests and static checks
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:detekt
+      # Tried twice, with an emulator restart between: see the script.
+      - name: Run launcher tests on a disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/scripts/launcher-tests.sh
+      # Gradle only says "There were failing tests": name each one in the
+      # run's annotations and print its stack trace here.
+      - name: Show failed tests
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/**/TEST-*.xml', recursive=True):
+              for case in ET.parse(path).iter('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      message = (failure.get('message') or failure.text or '').strip().splitlines()
+                      first = message[0].replace('%', '%25') if message else ''
+                      print(f"::error title={case.get('classname')}.{case.get('name')}::{first}")
+                      print(failure.text)
+          EOF
+      # Reports, test XML and each test's logcat; also on a pass when the
+      # emulator restarted, for what it showed before.
+      - name: Upload test results
+        if: failure() || hashFiles('app/build/reports/emulator/**') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            app/build/reports
+            app/build/outputs/androidTest-results
+            app/build/test-results
+          if-no-files-found: ignore
+          retention-days: 14

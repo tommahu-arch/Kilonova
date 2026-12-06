@@ -248,6 +248,25 @@ class LayoutConverterTest {
     }
 
     @Test
+    fun pageJumpKeepsItsPage() {
+        // #454: the reference stores a page jump as GOTO_SCREEN with a
+        // 0-based int page; with no page it goes to the home page.
+        fun jump(id: Long, extras: String) = ForeignItem(
+            id, ForeignKind.INTENT, ForeignPlace.DESKTOP, x = id.toFloat(), title = "Page 3",
+            intent = IntentText.parse("#Intent;action=some.ACTION;S.LAUNCHER_ACTION=GOTO_SCREEN;${extras}end")
+        )
+        val result = convert(listOf(jump(0, "i.PAGE_NUMBER=2;"), jump(1, "")))
+
+        val page = result.items[0]
+        assertEquals(ItemType.SHORTCUT, page.itemType)
+        assertEquals("Page 3", page.label)
+        val binding = ActionShortcut.decode(page.intentUri)
+        assertEquals(GestureAction.JUMP_TO_PAGE, binding?.action)
+        assertEquals("2", binding?.payload)
+        assertEquals(GestureAction.DEFAULT_PAGE, ActionShortcut.decode(result.items[1].intentUri)?.action)
+    }
+
+    @Test
     fun activityIsAskedOfThePhone() {
         val asking = LayoutConverter.Phone(activityFor = { pkg, _, _ -> "$pkg.Launcher" }, newId = phone.newId)
         val layout = ForeignLayout(listOf(app(1, "com.a/.Gone")), ForeignGrid())
@@ -258,8 +277,10 @@ class LayoutConverterTest {
     @Test
     fun otherSettingsStayAsTheyWere() {
         val base = LauncherPrefs(iconScale = 1.3f, drawerColumns = 4, folderColumns = 3, showLabels = false)
-        val result = convert(listOf(app(1, "com.a/.A")), ForeignGrid(drawerCols = 6, drawerRows = 7), base)
-        assertEquals(base.copy(drawerColumns = 6, drawerRows = 7), result.prefs)
+        val grid = ForeignGrid(drawerCols = 6, drawerRows = 7, drawerColsLand = 10, drawerRowsLand = 4)
+        val result = convert(listOf(app(1, "com.a/.A")), grid, base)
+        val expected = base.copy(drawerColumns = 6, drawerRows = 7, drawerColumnsLand = 10, drawerRowsLand = 4)
+        assertEquals(expected, result.prefs)
     }
 
     @Test

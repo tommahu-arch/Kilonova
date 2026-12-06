@@ -27,6 +27,16 @@ import com.supernova.launcher.ui.theme.SurfaceShapes
 // kept in step by resolving the same POPUP surface.
 object ChoiceMenu {
 
+    // The menu on screen, if any. A feed card opens its menu the moment it
+    // is held, before the finger lifts, so a drag that follows has to take
+    // the menu away again (FeedCardDrag).
+    private var current: android.widget.PopupWindow? = null
+
+    fun dismissCurrent() {
+        current?.dismiss()
+        current = null
+    }
+
     // How much of the screen a long list may cover before it scrolls inside
     // the menu instead of growing past the anchor.
     private const val MAX_HEIGHT_FRACTION = 0.6f
@@ -58,6 +68,7 @@ object ChoiceMenu {
     // gutter is transparent, and the window is free to hang off the screen.
     private const val ELEVATION_DP = 8
     private const val SHADOW_PAD_DP = 22
+    private const val MIN_HEIGHT_DP = 96
 
     fun show(
         anchor: View,
@@ -72,13 +83,20 @@ object ChoiceMenu {
         // Index of the option currently in force, or -1 when the menu is a
         // plain list of things to do rather than a choice with a value.
         selected: Int,
-        animate: Boolean = true,
+        // Animations.factor; 0 and the menu neither grows in nor shrinks away.
+        speed: Float = 1f,
         // A settings row opens its menu against its card's end instead of at
         // the touch, so the tick lands in the column of the chevron that
         // opened it: the row spans its card, so its end is the card's.
         alignToAnchorEnd: Boolean = false,
+        // Where the finger went down vertically, in window coordinates:
+        // the menu opens from there, not from the row's edge. Null leaves
+        // the placement to the anchor, as a settings row wants it.
+        touchY: Float? = null,
         // A colour per option, drawn as a dot before its label; null for none.
         swatches: List<Int?>? = null,
+        // An icon per option, for a menu of actions; null for none.
+        icons: List<MenuIcon>? = null,
         onPick: (Int) -> Unit
     ) {
         val context = anchor.context
@@ -139,6 +157,7 @@ object ChoiceMenu {
             )
         }
 
+        current?.dismiss()
         val popup = PopupWindow(
             shadowRoom,
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -154,12 +173,14 @@ object ChoiceMenu {
             // it the system pushes an oversized window back inside and drags
             // the card off its mark by the gutter's width.
             isClippingEnabled = false
-            animationStyle = if (animate) R.style.FolderPopupAnimation else 0
+            setOnDismissListener { if (current === this) current = null }
         }
+        current = popup
 
         labels.forEachIndexed { index, label ->
             val swatch = swatches?.let { Swatch(it.getOrNull(index)) }
-            content.addView(row(context, surface, Option(label, index == selected, swatch), density) {
+            val option = Option(label, index == selected, swatch, icons?.get(index))
+            content.addView(row(context, surface, option, density) {
                 popup.dismiss()
                 onPick(index)
             })
@@ -174,29 +195,21 @@ object ChoiceMenu {
         val location = IntArray(2)
         anchor.getLocationInWindow(location)
 
-        // A menu belongs against its row, so it is never taller than the room
-        // on the side it opens towards - it takes the roomier side and scrolls
-        // inside whatever that side has. Sizing it first and placing it after
-        // is what stranded a long list: too tall for either side, it overflowed
-        // the screen, got clamped to the top, and ended up floating nowhere
-        // near the row it came from.
-        // The system bars are off limits too: edge to edge, the window runs
-        // under them, and a long list ended under the navigation bar.
+        // Beside the row, or over a screen-filling anchor (verticalSlot).
         val bars = androidx.core.view.ViewCompat.getRootWindowInsets(anchor)
             ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        val roomBelow = window.height - (location[1] + anchor.height) - pad - (bars?.bottom ?: 0)
-        val roomAbove = location[1] - pad - (bars?.top ?: 0)
-        val below = roomBelow >= roomAbove
-        // The fraction still applies on top of that: even with the room for
-        // it, a menu that covers the screen stops reading as a menu.
-        val maxCardHeight = minOf(
-            maxOf(roomBelow, roomAbove),
-            (window.height * MAX_HEIGHT_FRACTION).toInt()
-        ).coerceAtLeast(context.dp(96))
-        shadowRoom.measure(
-            View.MeasureSpec.makeMeasureSpec(window.width, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(maxCardHeight + pad * 2, View.MeasureSpec.AT_MOST)
-        )
+        // A press point is a line, not a row: the menu opens below it, or
+        // above it when the room is there instead.
+        val anchorTop = touchY?.toInt() ?: location[1]
+        val span = anchorTop..(anchorTop + if (touchY == null) anchor.height else 0)
+        val slot = verticalSlot(anchor, span, bars, pad) { cap ->
+            shadowRoom.measure(
+                View.MeasureSpec.makeMeasureSpec(window.width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(cap + pad * 2, View.MeasureSpec.AT_MOST)
+            )
+            shadowRoom.measuredHeight - pad * 2
+        }
+        val maxCardHeight = slot.maxHeight
         val cardWidth = shadowRoom.measuredWidth - pad * 2
         val cardHeight = minOf(shadowRoom.measuredHeight - pad * 2, maxCardHeight)
 
@@ -214,9 +227,18 @@ object ChoiceMenu {
         // clipped - so a tap on the value at the far end still opens beside it.
         val cardLeft = if (alignToAnchorEnd) location[0] + anchor.width - cardWidth else touchX.toInt()
         val clampedLeft = cardLeft.coerceIn(edge, maxOf(edge, window.width - cardWidth - edge))
-        val cardTop =
-            if (below) location[1] + anchor.height else location[1] - cardHeight
-        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, clampedLeft - pad, cardTop - pad)
+        val cardTop = slot.top(cardHeight)
+        // Out of what opened it: the touch, or the row's end, where its
+        // chevron is.
+        val originX = if (alignToAnchorEnd) (location[0] + anchor.width).toFloat() else touchX
+        MenuMotion.show(
+            popup,
+            pivotX = pad + (originX - clampedLeft).coerceIn(0f, cardWidth.toFloat()),
+            pivotY = pad + pivotY(span, cardTop, cardHeight),
+            speed = speed
+        ) {
+            popup.showAtLocation(anchor, Gravity.NO_GRAVITY, clampedLeft - pad, cardTop - pad)
+        }
 
         // Open on the current value rather than at the top: on a long list it
         // is the one thing the user came to look at.
@@ -228,9 +250,64 @@ object ChoiceMenu {
         }
     }
 
+    // Where up and down its card a menu grows from: the edge of the row it
+    // faces, which over a screen-filling anchor is the menu's top.
+    private fun pivotY(span: IntRange, cardTop: Int, cardHeight: Int): Float {
+        val origin = if (cardTop >= span.last) span.last else span.first
+        return (origin - cardTop).coerceIn(0, cardHeight).toFloat()
+    }
+
+    // Where a menu goes up and down, and how tall it may be. measure takes
+    // a height cap and gives the menu's height under it.
+    private class Slot(val maxHeight: Int, val top: (cardHeight: Int) -> Int)
+
+    // A menu belongs against its row, so it is never taller than the room
+    // on the side it opens towards - it takes the roomier side and scrolls
+    // inside whatever that side has. Sizing it first and placing it after
+    // is what stranded a long list: too tall for either side, it overflowed
+    // the screen, got clamped to the top, and ended up floating nowhere
+    // near the row it came from.
+    // The system bars are off limits too: edge to edge, the window runs
+    // under them, and a long list ended under the navigation bar.
+    // An anchor that fills the screen (a feed card set to fill the page)
+    // leaves no room on either side, and the menu was squeezed into the
+    // sliver above it with its last rows cut off. When the whole menu fits
+    // over the anchor's visible part, it opens there, at its top.
+    // `span` is what the menu opens beside: a row's top and bottom, or a
+    // press point, where both are the finger.
+    private fun verticalSlot(
+        anchor: View,
+        span: IntRange,
+        bars: androidx.core.graphics.Insets?,
+        pad: Int,
+        measure: (cap: Int) -> Int
+    ): Slot {
+        val context = anchor.context
+        val windowHeight = anchor.rootView.height
+        val anchorTop = span.first
+        val anchorBottom = span.last
+        val roomBelow = windowHeight - anchorBottom - pad - (bars?.bottom ?: 0)
+        val roomAbove = anchorTop - pad - (bars?.top ?: 0)
+        // The fraction still applies on top of that: even with the room for
+        // it, a menu that covers the screen stops reading as a menu.
+        val heightCap = (windowHeight * MAX_HEIGHT_FRACTION).toInt()
+        val edge = context.dp(8)
+        val overTop = maxOf(anchorTop, (bars?.top ?: 0) + edge)
+        val overBottom = minOf(anchorBottom, windowHeight - (bars?.bottom ?: 0) - edge)
+        val natural = measure(heightCap)
+        val side = maxOf(roomBelow, roomAbove)
+        return when {
+            natural > side && natural <= overBottom - overTop -> Slot(natural) { overTop }
+            roomBelow >= roomAbove ->
+                Slot(minOf(side, heightCap).coerceAtLeast(context.dp(MIN_HEIGHT_DP))) { anchorBottom }
+            else -> Slot(minOf(side, heightCap).coerceAtLeast(context.dp(MIN_HEIGHT_DP))) { anchorTop - it }
+        }
+    }
+
     // An option: its label, then the tick in a 48dp slot 4dp in from the
     // menu's end - the settings rows' control column. The current one is
-    // tinted with the accent and its label set in it.
+    // tinted with the accent and its label set in it. An action has its icon
+    // first instead, placed as in the item menus, and no tick to leave room for.
     private fun row(
         context: Context,
         surface: ResolvedSurface,
@@ -246,7 +323,13 @@ object ChoiceMenu {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(ROW_HEIGHT_DP)
-            setPadding(dp(16), dp(4), dp(4), dp(4))
+            val icon = option.icon?.let { MenuIcon.view(context, it, surface.text) }
+            if (icon == null) {
+                setPadding(dp(16), dp(4), dp(4), dp(4))
+            } else {
+                setPaddingRelative(MenuIcon.rowStart(icon), dp(4), dp(MenuIcon.ROW_END_DP), dp(4))
+                addView(icon)
+            }
             isClickable = true
             if (checked) {
                 setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(
@@ -277,41 +360,53 @@ object ChoiceMenu {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
             // The slot stays on every row so the labels wrap alike.
-            addView(
-                ImageView(context).apply {
-                    if (checked) {
-                        setImageResource(R.drawable.ic_check)
-                        imageTintList = android.content.res.ColorStateList.valueOf(surface.accent)
-                    }
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setPadding(dp(14), 0, dp(14), 0)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                },
-                LinearLayout.LayoutParams(dp(TICK_SLOT_DP), dp(20)).apply { marginStart = dp(8) }
-            )
+            if (icon == null) {
+                addView(
+                    tick(context, surface, checked, density),
+                    LinearLayout.LayoutParams(dp(TICK_SLOT_DP), dp(20)).apply { marginStart = dp(8) }
+                )
+            }
         }
     }
 
-    // A plain list of things to do off a button (a card's ⋮): this menu,
-    // styled by the POPUP surface as item menus are, against the button.
+    private fun tick(context: Context, surface: ResolvedSurface, checked: Boolean, density: Float): View =
+        ImageView(context).apply {
+            if (checked) {
+                setImageResource(R.drawable.ic_check)
+                imageTintList = android.content.res.ColorStateList.valueOf(surface.accent)
+            }
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = (14 * density).toInt()
+            setPadding(pad, 0, pad, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+    // A plain list of things to do off a button (a card's ⋮) or off a
+    // press: this menu, styled by the POPUP surface as item menus are.
+    // With a press point it opens there, under the finger that asked for
+    // it; without one, against the anchor's end.
     fun showActions(
         anchor: View,
         prefs: com.supernova.launcher.data.LauncherPrefs,
-        labels: List<CharSequence>,
-        onPick: (Int) -> Unit
+        actions: List<Action>,
+        at: android.graphics.PointF? = null
     ) {
         val location = IntArray(2).also(anchor::getLocationInWindow)
         show(
-            anchor, location[0].toFloat(),
+            anchor, at?.x ?: location[0].toFloat(),
             com.supernova.launcher.ui.theme.Styles.resolve(anchor.context, prefs)
                 .of(com.supernova.launcher.ui.theme.SurfaceId.POPUP),
-            labels, selected = -1, animate = Animations.enabled(prefs), alignToAnchorEnd = true, onPick = onPick
-        )
+            actions.map { it.label }, selected = -1, speed = Animations.factor(prefs),
+            alignToAnchorEnd = at == null, touchY = at?.y, icons = actions.map { it.icon }
+        ) { actions[it].run() }
     }
 
     private class Swatch(val color: Int?)
 
-    private class Option(val label: CharSequence, val checked: Boolean, val swatch: Swatch?)
+    // One thing an actions menu does. Every one has an icon.
+    class Action(val label: CharSequence, val icon: MenuIcon, val run: () -> Unit)
+
+    private class Option(val label: CharSequence, val checked: Boolean, val swatch: Swatch?, val icon: MenuIcon?)
 
     // An option's colour; with none of its own (Default), a ring.
     private fun swatchDot(context: Context, surface: ResolvedSurface, swatch: Swatch, density: Float): View =

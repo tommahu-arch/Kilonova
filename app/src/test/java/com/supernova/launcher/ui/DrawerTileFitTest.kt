@@ -8,8 +8,8 @@ import org.junit.Test
 // How the drawer's grid rows share out its height, and how a tile fits a row.
 class DrawerTileFitTest {
 
-    // A 48dp icon, 7dp gap and two 17dp label lines at 2.8125 px/dp, with
-    // 12dp padding: 250px of content, 200px on one line, 33px padding.
+    // A tile with a 48dp icon at 2.8125 px/dp and 12dp padding: 250px of
+    // content, 200px on one line, 33px padding.
     private val pad = 33
     private val content = 250
     private val compact = 200
@@ -60,22 +60,23 @@ class DrawerTileFitTest {
     private val icon = 135
 
     @Test
-    fun thenTheIconAloneShrinks() {
+    fun thenTheLabelShrinksAndTheIconKeepsItsSize() {
         val fit = DrawerTileFit.of(150, pad, content, compact, icon)
         assertTrue(fit.singleLine)
-        assertEquals(1f, fit.labelScale)
-        // The 50px it is short comes off the icon.
-        assertEquals(85f, icon * fit.iconScale, 0.5f)
+        // The icon is the size the bar asked for; the 50px the row is short
+        // comes off the label (#383).
+        assertEquals(1f, fit.iconScale)
+        assertEquals(15f / (compact - icon), fit.labelScale, 0.0001f)
+        // Scaled, the one-line tile is the row's height.
+        assertEquals(150f, icon + (compact - icon) * fit.labelScale, 0.5f)
     }
 
     @Test
-    fun belowHalfAnIconTheLabelShrinksWithIt() {
+    fun aRowShorterThanTheIconShrinksTheIcon() {
         val fit = DrawerTileFit.of(100, pad, content, compact, icon)
-        val rest = compact - icon
-        assertTrue(fit.labelScale < 1f)
-        assertEquals(DrawerTileFit.ICON_ALONE_MIN * fit.labelScale, fit.iconScale, 0.0001f)
-        // Scaled, the one-line tile is the row's height.
-        assertEquals(100f, icon * fit.iconScale + rest * fit.labelScale, 0.5f)
+        assertEquals(100f, icon * fit.iconScale, 0.5f)
+        // Nothing left for a label beside it.
+        assertEquals(0f, fit.labelScale)
     }
 
     @Test

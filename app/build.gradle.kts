@@ -28,11 +28,11 @@ android {
         applicationId = "com.kilonova.launcher"
         minSdk = 28
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.0.12"
+        versionCode = 33
+        versionName = "0.0.13"
         // For app/src/androidTest (SmokeTest): read its warning before
         // running it on a phone in use.
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.supernova.launcher.LauncherTestRunner"
     }
 
     signingConfigs {
@@ -54,6 +54,9 @@ android {
             // Same key as release, so a debug build installs over the release
             // one and keeps its data. Falls back to the default debug key without keystore.properties.
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            // English (XA) and Arabic (XB): made-up languages that show text
+            // left out of the translations, and text cut off once longer.
+            isPseudoLocalesEnabled = true
         }
         release {
             signingConfig = signingConfigs.findByName("release")
@@ -68,6 +71,22 @@ android {
 
     buildFeatures {
         viewBinding = true
+    }
+
+    // The app's language can be picked in Android's settings (13 and later),
+    // from the languages in res. A new values-xx folder is all it takes; the
+    // language of res/values is named in res/resources.properties.
+    androidResources {
+        generateLocaleConfig = true
+    }
+
+    // Settings > Language (AppLanguage) can switch to any language the app
+    // ships, so a Play bundle must keep them all in every install rather
+    // than only the phone's.
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 
     // No Google-encrypted dependency report in the APK signing block: F-Droid's
@@ -96,6 +115,10 @@ android {
         // "A newer version is available" isn't a defect in this code, and with
         // warningsAsErrors every upstream release would break the build.
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
+        // Text not translated yet shows in English, so new text can land
+        // before its translations (TRANSLATING.md). What breaks a translation
+        // (one whose English is gone, a wrong placeholder) still fails.
+        disable += "MissingTranslation"
     }
 
     compileOptions {
