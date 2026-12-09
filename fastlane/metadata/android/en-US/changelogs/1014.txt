@@ -1,10 +1,10 @@
 Upstream Supernova 0.3.3 and later merged in.
 
+- Icon menu: choose how many notifications show (1 to 5); a swiped one is replaced by the next
+- Swipe a notification in the icon menu to clear it (upstream's swipe now)
 - Widget taps work again on Android 17; less battery use
 - Background blur for the app drawer and the feed
-- Swipe a notification in the icon menu to clear it (upstream's swipe now)
 - Kilonova Settings shows only inside Kilonova, not in other launchers
 - Two-finger swipes no longer misread as pinches
 - Status bar icons follow light and dark wallpapers
-- Unlock button on the Layout is locked message
 - Show in store opens the store that installed the app
