@@ -295,6 +295,10 @@ data class LauncherPrefs(
     // by default.
     val drawerMatchDesktop: Boolean = true,
     val drawerBgOpacity: Float = 1f,
+    // How strongly the wallpaper blurs behind the open drawer, 0-100; 0 is
+    // off, the default. Only offered where the phone can blur behind a
+    // window (WindowBlur.isSupported).
+    val drawerBgBlur: Int = 0,
     // On by default.
     val drawerFastScroller: Boolean = true,
     // Overscrolling past the bottom of the drawer list opens global search.
@@ -486,7 +490,10 @@ data class LauncherPrefs(
     val searchCalculator: Boolean = true,
     // Apps hidden from the drawer still turn up in search. Off by default.
     val searchHiddenApps: Boolean = false,
+    // Recent searches: kept and shown in the empty search window (#368).
     val searchHistory: Boolean = true,
+    // The recently opened apps in the empty search window (#509).
+    val searchRecentApps: Boolean = true,
     // Sets IME_FLAG_NO_PERSONALIZED_LEARNING on the search field. On by
     // default.
     val searchPrivateKeyboard: Boolean = true,
@@ -571,6 +578,12 @@ data class LauncherPrefs(
     val feedEnabled: Boolean = true,
     val feedEdgeSwipe: Boolean = true,
     val feedShowSearch: Boolean = true,
+    // The wallpaper's blur behind the feed page, as drawerBgBlur is the
+    // drawer's; 0 is off, the default.
+    val feedBgBlur: Int = 0,
+    // The shade over the wallpaper behind the feed, an ARGB string;
+    // "" is the default, half-opaque black (Pref.FEED_SHADE_DEFAULT).
+    val feedShadeColor: String = "",
     // The buttons at the feed bar's right end, as drawerActionButtons; the
     // date and Settings (the Feed page) until changed.
     val feedBarButtons: String = "DATE,SETTINGS",

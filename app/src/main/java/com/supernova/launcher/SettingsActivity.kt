@@ -60,6 +60,7 @@ import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.LabelStyler
 import com.supernova.launcher.ui.LauncherViewModel
 import com.supernova.launcher.ui.Steppers
+import com.supernova.launcher.ui.WindowBlur
 import com.supernova.launcher.ui.dp
 import com.supernova.launcher.ui.followLauncherAnimations
 import com.supernova.launcher.ui.reason
@@ -73,6 +74,7 @@ import com.supernova.launcher.ui.settings.SettingsCatalogue
 import com.supernova.launcher.ui.settings.SettingsSearchIndex
 import com.supernova.launcher.ui.settings.SettingsSection
 import com.supernova.launcher.ui.settings.StylePickerSheet
+import com.supernova.launcher.ui.settings.SurfaceOpacity
 import com.supernova.launcher.ui.textSizeOf
 import com.supernova.launcher.ui.theme.PaletteSourceMode
 import com.supernova.launcher.ui.theme.Styles
@@ -143,6 +145,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var previews: PreviewController
     // The one view living in previewPane; created on first use.
     private var paneView: com.supernova.launcher.ui.settings.preview.SettingsPreviewView? = null
+    // The drawer's Background blur on the preview: the window blurs the
+    // wallpaper under it, which only the pane's hole lets through.
+    private val previewBlur by lazy { WindowBlur(window).source() }
     // The accent colour this activity was themed with (ThemeEngine.
     // applySettingsAccent); a different one recreates it, but not while a
     // style sheet is open, which the recreate would close mid-pick.
@@ -505,18 +510,19 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
         previews = PreviewController(viewModel)
+        previews.onShown = ::showPreviewBlur
         adapter = SettingsAdapter(previews)
         adapter.onRowTapped = { menuAnchor = it }
         adapter.onShowRow = ::showRow
 
         val actions = SettingsCatalogue.Actions(
-            pickColor = { title, current, default, onPick ->
+            pickColor = { title, current, default, opacityStep, onPick ->
                 val prefs = viewModel.state.value.prefs
                 val palette = com.supernova.launcher.ui.theme.PaletteFactory.resolve(
                     this, prefs.paletteSource, prefs.paletteSeed,
                     com.supernova.launcher.ui.theme.ThemeEngine.accentColor(this, prefs.accentColor)
                 )
-                ColorSheet(this, palette, default).show(title, current, onPick)
+                ColorSheet(this, palette, default, opacityStep).show(title, current, onPick)
             },
             pickChoice = {
                 if (it.preview != null) {
@@ -530,6 +536,7 @@ class SettingsActivity : AppCompatActivity() {
             pickIconShape = ::showIconShapePicker,
             resetCustomIcons = ::confirmResetCustomIcons,
             resetHiddenLabels = ::confirmResetHiddenLabels,
+            confirmDrawerKeyboard = ::confirmDrawerKeyboard,
             exportIcons = { exportIconsLauncher.launch("supernova-icons.zip") },
             managePermission = ::manageLabsPermission,
             clearIconCache = {
@@ -1218,6 +1225,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun sectionIcon(@androidx.annotation.StringRes sectionTitle: Int): Int =
         ROOT_SECTIONS[sectionTitle]?.first ?: 0
 
+    // Blur where the preview shows the drawer's surface on the wallpaper:
+    // the drawer itself, and the search window that wears it.
+    private fun showPreviewBlur(kind: PreviewKind, prefs: LauncherPrefs) {
+        previewBlur.setStrength(prefs.drawerBgBlur, opaque = SurfaceOpacity.isOpaque(prefs, SurfaceId.DRAWER))
+        previewBlur.setProgress(if (kind == PreviewKind.DRAWER || kind == PreviewKind.SEARCH) 1f else 0f)
+    }
+
     // Parks the section's first visible Preview in the pinned pane. Returns
     // whether the pane took it; false hides the pane (root, search, Style).
     private fun bindPreviewPane(section: SettingsSection?): Boolean {
@@ -1228,6 +1242,7 @@ class SettingsActivity : AppCompatActivity() {
         if (preview == null || searchActive || currentTab != Tab.SETTINGS) {
             binding.previewFrame.visibility = View.GONE
             binding.previewPane.showsWallpaper = false
+            previewBlur.setProgress(0f)
             return false
         }
         binding.previewFrame.visibility = View.VISIBLE
@@ -2022,10 +2037,9 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.no_auto_backups, Toast.LENGTH_SHORT).show()
             return
         }
-        val format = java.text.DateFormat.getDateTimeInstance()
         val labels = backups.map { file ->
             val stamp = file.name.removePrefix("layout-").removeSuffix(".json").substringBefore('-').toLongOrNull()
-            if (stamp != null) format.format(java.util.Date(stamp)) else file.name
+            if (stamp != null) AppFormat.dateTime(this, stamp) else file.name
         }.toTypedArray()
 
         showChoice(R.string.auto_backups, labels, -1) { which ->
@@ -2187,6 +2201,27 @@ class SettingsActivity : AppCompatActivity() {
                 start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
+    }
+
+    // Show keyboard turned on while the drawer field opens global search:
+    // that field takes no typing, so the keyboard needs it back as the
+    // drawer's own (#482). Cancel puts the switch back.
+    private fun confirmDrawerKeyboard() {
+        var confirmed = false
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.drawer_auto_keyboard)
+            .setMessage(R.string.drawer_keyboard_turns_off_global)
+            .setPositiveButton(R.string.turn_on) { _, _ ->
+                confirmed = true
+                val prefs = viewModel.state.value.prefs
+                val bar = com.supernova.launcher.ui.settings.SearchBarPrefs
+                    .withDrawerBar(prefs) { it.copy(globalOnTap = false) }
+                viewModel.set(Pref.searchBarConfig, bar.searchBarConfig)
+                viewModel.set(Pref.drawerAutoKeyboard, true)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener { if (!confirmed) render() }
+            .show()
     }
 
     private fun confirmResetHiddenLabels() {

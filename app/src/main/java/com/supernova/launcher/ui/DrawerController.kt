@@ -40,6 +40,8 @@ import kotlin.math.roundToInt
 class DrawerController(
     private val binding: ActivityLauncherBinding,
     private val viewModel: LauncherViewModel,
+    // The wallpaper's blur rides the same progress as its scrim.
+    private val wallpaperBlur: WindowBlur.Source,
     private val decorateIcon: (Drawable?, LaunchableApp) -> Drawable?,
     private val onAppClick: (View?, LaunchableApp) -> Unit,
     private val onAppLongPress: (View, LaunchableApp) -> Unit,
@@ -772,6 +774,17 @@ class DrawerController(
         row.translationY = if (searchRowLifted) (barInsets.top - row.top).toFloat() else 0f
     }
 
+    // Whether the list is the sheet's top child, nothing shown above it.
+    private fun listOnTop(): Boolean {
+        val sheet = binding.drawerSheet
+        for (i in 0 until sheet.indexOfChild(binding.drawerListContainer)) {
+            if (sheet.getChildAt(i).visibility == View.VISIBLE) return false
+        }
+        return !searchRowLifted
+    }
+
+    private var appliedListOnTop = false
+
     private fun applyInsetPadding() {
         val rowBelowList = searchAtBottom && !searchRowLifted
         val keyboardInset = if (rowBelowList) keyboardHeight else 0
@@ -787,13 +800,24 @@ class DrawerController(
         val sidePad = context.dp(prefs.drawerPaddingH)
         val (topPad, bottomPad) = placeTabsInPadding(context.dp(prefs.drawerPaddingV))
         val sheet = binding.drawerSheet
-        binding.drawerSheet.setPadding(barInsets.left, barInsets.top + liftedRow, barInsets.right, keyboardInset)
+        // With nothing above it, the list runs up under the status bar and
+        // comes to rest below it, as at the bottom (#513). Anything above the
+        // list keeps the sheet's own room for the bar.
+        val listOnTop = listOnTop()
+        appliedListOnTop = listOnTop
+        val listTopInset = if (listOnTop) barInsets.top else 0
+        binding.drawerSheet.setPadding(
+            barInsets.left,
+            if (listOnTop) 0 else barInsets.top + liftedRow,
+            barInsets.right,
+            keyboardInset
+        )
         // The results pad past a keyboard that covers them (the field at the
         // top): a list that nearly fit couldn't be dragged, so the drag that
         // drops the keyboard never came and its last rows stayed under it
         // (#284). A field at the bottom already sits the sheet above it.
         val resultsInset = if (rowBelowList) listInset else maxOf(listInset, keyboardHeight)
-        binding.drawerSearchResults.setPadding(0, 0, 0, context.dp(18) + resultsInset)
+        binding.drawerSearchResults.setPadding(0, listTopInset, 0, context.dp(18) + resultsInset)
         // The Add group button floats over the list's bottom; the list
         // leaves room for it.
         val addGroup = prefs.drawerAddGroupButton
@@ -803,20 +827,30 @@ class DrawerController(
         binding.drawerAddGroup.visibility = if (addGroup && !searchingExternally) View.VISIBLE else View.GONE
         // clipToPadding is false, so the list scrolls under the navigation bar
         // and comes to rest above it.
-        binding.drawerRecycler.setPadding(sidePad, topPad, sidePad, context.dp(18) + listInset + bottomPad + addRoom)
+        binding.drawerRecycler.setPadding(
+            sidePad,
+            topPad + listTopInset,
+            sidePad,
+            context.dp(18) + listInset + bottomPad + addRoom
+        )
         // A page doesn't scroll, so the paged style keeps its pages where the
         // list comes to rest, and cuts them to fit there (syncPages). The
         // sides pad each page instead (PageHolder), so a page effect still
         // runs edge to edge.
-        binding.drawerPager.setPadding(0, topPad, 0, context.dp(18) + listInset + bottomPad + addRoom)
+        binding.drawerPager.setPadding(0, topPad + listTopInset, 0, context.dp(18) + listInset + bottomPad + addRoom)
         // Rows fade out towards both ends of the list. The bottom fade takes
         // in the navigation bar the list scrolls under, so a row is all but
         // gone by the time it is behind the buttons.
         for (list in listOf(binding.drawerRecycler, binding.drawerSearchResults)) {
-            list.fadeTop = context.dp(LIST_FADE_DP)
+            list.fadeTop = context.dp(LIST_FADE_DP) + listTopInset
             list.fadeBottom = context.dp(LIST_FADE_DP) + listInset
         }
-        binding.drawerFastScroller.setPadding(0, context.dp(12) + topPad, 0, context.dp(12) + listInset + bottomPad)
+        binding.drawerFastScroller.setPadding(
+            0,
+            context.dp(12) + topPad + listTopInset,
+            0,
+            context.dp(12) + listInset + bottomPad
+        )
         // A 44dp field, on the line the old 52dp one was centred on.
         binding.drawerSearchRow.setPadding(
             context.dp(16),
@@ -931,11 +965,16 @@ class DrawerController(
         watchGridHeight()
         // Pages are cut to the pager's height (syncPages), which can change
         // after the cut; posted, so the re-cut isn't made inside a layout.
-        binding.drawerPager.addOnLayoutChangeListener { pager, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+        // Their rows share out the height inside its padding, so any change
+        // to that (a padding setting, an inset) re-cuts them too.
+        binding.drawerPager.addOnLayoutChangeListener { pager, _, _, _, _, _, _, _, _ ->
+            val inner = pager.height - pager.paddingTop - pager.paddingBottom
+            if (currentStyle != DrawerStyle.PAGED_GRID || inner <= 0 || inner == cutHeight) {
+                return@addOnLayoutChangeListener
+            }
             pager.post {
-                val prefs = viewModel.state.value.prefs
-                if (currentStyle == DrawerStyle.PAGED_GRID && pageRows(prefs) != cutRows) syncPages()
+                val now = pager.height - pager.paddingTop - pager.paddingBottom
+                if (currentStyle == DrawerStyle.PAGED_GRID && now != cutHeight) syncPages()
             }
         }
         // The top row takes one app per grid column, counted from the sheet's
@@ -989,6 +1028,12 @@ class DrawerController(
         // in for them below that (the lift is a no-op from 30 on).
         binding.drawerSearch.setOnFocusChangeListener { _, _ -> liftSearchRow() }
         binding.drawerSheet.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionSearchRow() }
+        // A bar shown or hidden above the list (the tab bar while searching,
+        // the private space or work bar, the top row) moves who sits under
+        // the status bar: the list, or that bar.
+        binding.drawerSheet.addOnLayoutChangeListener { sheet, _, _, _, _, _, _, _, _ ->
+            if (listOnTop() != appliedListOnTop) sheet.post(::applyInsetPadding)
+        }
         // The lifted row is drawn in the padding that makes room for it.
         binding.drawerSheet.clipToPadding = false
         binding.drawerSearchResults.addOnScrollListener(newScrollKeyboardHider())
@@ -1576,6 +1621,7 @@ class DrawerController(
         scrim.forceHasOverlappingRendering(false)
         scrim.alpha = DrawerOpenCurve.scrimAlpha(p)
         scrim.visibility = if (p > 0f) View.VISIBLE else View.GONE
+        wallpaperBlur.setProgress(p)
     }
 
     // Everything on the sheet but the search row: the row rides the sheet's
@@ -2589,7 +2635,9 @@ class DrawerController(
         searchAtBottom = barPlacement == DrawerBarPlacement.BOTTOM
         if (!searchAtBottom) searchRowLifted = false
         searchGlobalOnTap = searchConfig.globalOnTap
-        binding.drawerSearchField.visibility = if (searchFieldVisible) View.VISIBLE else View.GONE
+        // Hidden, the bar takes its whole row with it: the row's own padding
+        // stayed behind as a strip the list couldn't use (#513).
+        binding.drawerSearchRow.visibility = if (searchFieldVisible) View.VISIBLE else View.GONE
 
         // Placement: physically move the whole search row like the tab bar
         // below; BOTTOM sits after everything else in the sheet.
@@ -2811,6 +2859,7 @@ class DrawerController(
         // Elevation shadow under a translucent sheet reads as muddy.
         binding.drawerSheet.elevation =
             if (resolvedDrawer.surface ushr 24 < 250) 0f else 12f * context.resources.displayMetrics.density
+        wallpaperBlur.setStrength(prefs.drawerBgBlur, opaque = resolvedDrawer.surface ushr 24 == 0xFF)
 
         updateFastScrollerVisibility()
     }
@@ -3016,6 +3065,9 @@ class DrawerController(
             if (recycler.paddingLeft != side || recycler.paddingRight != side) recycler.setPadding(side, 0, side, 0)
             pageAdapter.displayMode = AppDrawerAdapter.DisplayMode.TILE
             pageAdapter.tileWidthPx = gridWidthPx() / columns
+            pageAdapter.tileHeightPx = pageTileHeightPx
+            pageAdapter.tileContentPx = pageTileContentPx
+            pageAdapter.tileCompactPx = pageTileCompactPx
             lastDisplay?.let { pageAdapter.setDisplay(it.first, it.second, it.third) }
             pageAdapter.submitPage(items)
         }
@@ -3104,6 +3156,16 @@ class DrawerController(
     // it (the header above it fills in on the first open, the tab bar comes
     // and goes), and a pager that now fits a different count is cut again.
     private var cutRows = 0
+    // A page's rows share out its height, as the vertical grid's rows share
+    // out the list's (refreshGridRows): the row height and the tile it fits
+    // (DrawerTileFit), 0 before the pager has a height. The rows sat at the
+    // tiles' own height before, bunched at the top of the page (#505).
+    private var pageTileHeightPx = 0
+    private var pageTileContentPx = 0
+    private var pageTileCompactPx = 0
+    // The pager height and what else the tile was measured for last.
+    private var cutHeight = 0
+    private var pageTileKey: List<Any?>? = null
     // The setDisplay arguments the flat adapter last got, replayed onto every
     // page adapter as it binds.
     private var lastDisplay: Triple<Float, Boolean, LauncherPrefs>? = null
@@ -3125,6 +3187,7 @@ class DrawerController(
         val columns = columnCount(prefs)
         val rows = pageRows(prefs)
         cutRows = rows
+        fitPageRows(rows, columns)
         val perPage = (rows * columns).coerceAtLeast(1)
         val pages = adapter.items().chunked(perPage)
         val wasEmpty = pagerAdapter.pages.isEmpty()
@@ -3230,6 +3293,27 @@ class DrawerController(
         return prefs.drawerRows.takeIf { it > 0 }
             ?.let { if (isLandscape()) minOf(it, fits) else it }
             ?: fits.coerceAtLeast(3)
+    }
+
+    // The row height a page of `rows` shares out of the pager's height, and
+    // the tile measured into it, as refreshGridRows does for the vertical
+    // grid. A row too short for its tile fits the tile into it.
+    private fun fitPageRows(rows: Int, columns: Int) {
+        val pager = binding.drawerPager
+        val inner = pager.height - pager.paddingTop - pager.paddingBottom
+        cutHeight = inner
+        val width = gridWidthPx() / columns
+        val key = listOf(inner, rows, width, lastDisplay)
+        if (key == pageTileKey && pageTileContentPx > 0) return
+        // The flat list's tiles take the page's column width to be measured;
+        // in this style it only shows full-width rows.
+        adapter.tileWidthPx = width
+        val measured = if (inner > 0 && rows > 0) adapter.measureTile(binding.drawerRecycler) else null
+        pageTileKey = key.takeIf { measured != null }
+        pageTileContentPx = measured?.get(0) ?: 0
+        pageTileCompactPx = measured?.get(1) ?: 0
+        // pageRows holds a landscape cut to the rows that fit already.
+        pageTileHeightPx = if (measured == null) 0 else DrawerTileFit.rowHeight(inner, rows, pageTileCompactPx, false)
     }
 
 

@@ -1,6 +1,5 @@
 package com.supernova.launcher.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -12,9 +11,7 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,11 +23,12 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
+import androidx.core.view.isEmpty
+import androidx.core.view.isNotEmpty
 import com.supernova.launcher.R
 import com.supernova.launcher.data.SettingEnumSerializer
 import com.supernova.launcher.ui.theme.ResolvedSurface
 import android.os.Build
-import kotlin.math.abs
 
 // The optional extra rows an item popup can carry, configured per surface by
 // the popupItemsHome / popupItemsDrawer prefs.
@@ -40,7 +38,10 @@ enum class PopupExtraRow {
     PLAY_STORE,
     CLOSE_APP,
     RELAUNCH,
-    SAVE_APK;
+    SAVE_APK,
+
+    // The drawer menu's tick list of drawer tabs and folders (#533).
+    DRAWER_GROUPS;
 
     companion object {
         fun fromName(name: String): PopupExtraRow? =
@@ -62,7 +63,7 @@ object PopupRows {
     )
     // UNINSTALL is drawer-only too: the workspace menu removes the item, it
     // never uninstalls the app.
-    val drawerChoices = listOf(PopupExtraRow.HIDE, PopupExtraRow.UNINSTALL) + homeChoices
+    val drawerChoices = listOf(PopupExtraRow.HIDE, PopupExtraRow.UNINSTALL) + homeChoices + PopupExtraRow.DRAWER_GROUPS
 
     // Defaults reproduce the pre-phase-6 menus: the drawer had a Hide row,
     // the workspace menu had no extras.
@@ -255,24 +256,19 @@ class SupernovaPopupMenu(
     private var lastGroup: Group? = null
     private var rowCount = 0
 
-    // The notification rows still in the menu, and what stands around them
-    // (their tile group, or the rule or gap after them), so the last one to
-    // go takes those with it.
-    private var notificationRows = 0
-    private var notificationTiles: LinearLayout? = null
-    private var notificationTrailer: View? = null
-
     val hasRows: Boolean get() = rowCount > 0
 
     fun setOnDismissListener(listener: (() -> Unit)?) {
         popup.setOnDismissListener(listener?.let { PopupWindow.OnDismissListener(it) })
     }
 
-    // One "Title — text" entry of up to NOTIFICATION_MAX_LINES lines; tapping
-    // fires onClick (the notification's contentIntent) and dismisses the
-    // menu. Swiping it sideways fires onDismiss instead, to clear the
-    // notification, and the row leaves the menu, which stays open.
-    fun addNotification(title: String, text: String, onDismiss: () -> Unit, onClick: () -> Unit) {
+    // One "Title — text" line; tapping fires onClick (the notification's
+    // contentIntent) and dismisses. With onSwipeAway, a sideways swipe
+    // clears it and takes the line out of the open menu (#424).
+    // SwipeAwayTouch hands every touch that isn't a swipe to the row's own
+    // onTouchEvent, so a tap still clicks it, accessibility included.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun addNotification(title: String, text: String, onSwipeAway: (() -> Unit)? = null, onClick: () -> Unit) {
         beginGroup(Group.NOTIFICATION)
         val label = SpannableStringBuilder().apply {
             if (title.isNotBlank()) {
@@ -282,120 +278,61 @@ class SupernovaPopupMenu(
             if (title.isNotBlank() && text.isNotBlank()) append("  —  ")
             if (text.isNotBlank()) append(text)
         }
+        val icon = MenuIcon.Glyph(R.drawable.ic_menu_notification, NOTIFICATION_ICON_DP)
+        // Kilonova: up to NOTIFICATION_MAX_LINES lines in a wider column.
         val row = buildRow(
-            label, MenuIcon.Glyph(R.drawable.ic_menu_notification, NOTIFICATION_ICON_DP), sub = true, onClick,
+            label, icon, sub = true, onClick,
             lines = NOTIFICATION_MAX_LINES, textMaxDp = NOTIFICATION_TEXT_MAX_DP
         )
-        attachSwipeToDismiss(row) {
-            onDismiss()
-            removeNotificationRow(row)
-        }
         addGroupRow(row, content)
-        notificationRows++
+        notificationRows.add(row)
+        if (onSwipeAway != null) {
+            row.setOnTouchListener(
+                SwipeAwayTouch {
+                    onSwipeAway()
+                    removeNotificationRow(row)
+                }
+            )
+        }
         rowCount++
     }
 
-    // A sideways swipe, either way, dismisses the row: it follows the finger,
-    // and past SWIPE_DISMISS_SHARE of its width it leaves and onDismissed
-    // runs; short of that it springs back. A tap still reaches the row's own
-    // click. The menu's scroller is told to leave the gesture alone once it
-    // turns sideways.
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachSwipeToDismiss(row: View, onDismissed: () -> Unit) {
-        val slop = ViewConfiguration.get(context).scaledTouchSlop
-        var downX = 0f
-        var downY = 0f
-        var swiping = false
-        row.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    swiping = false
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    if (!swiping && abs(dx) > slop && abs(dx) > abs(event.rawY - downY)) {
-                        swiping = true
-                        // The row's own press (ripple, pending click) ends here.
-                        view.isPressed = false
-                        view.parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    if (swiping) {
-                        view.translationX = dx
-                        view.alpha = 1f - (abs(dx) / view.width.coerceAtLeast(1)).coerceIn(0f, 1f) * SWIPE_FADE
-                    }
-                    swiping
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val wasSwiping = swiping
-                    swiping = false
-                    if (wasSwiping) {
-                        val dx = view.translationX
-                        if (event.actionMasked == MotionEvent.ACTION_UP && abs(dx) > view.width * SWIPE_DISMISS_SHARE) {
-                            // Gone for good: no second swipe while it leaves.
-                            view.setOnTouchListener(null)
-                            val off = if (dx > 0) view.width.toFloat() else -view.width.toFloat()
-                            view.animate().translationX(off).alpha(0f).setDuration(SWIPE_MS)
-                                .withEndAction { onDismissed() }.start()
-                        } else {
-                            view.animate().translationX(0f).alpha(1f).setDuration(SWIPE_MS).start()
-                        }
-                    }
-                    wasSwiping
-                }
-                else -> false
-            }
-        }
-    }
+    private val notificationRows = ArrayList<View>()
 
-    // A dismissed row leaves the menu. The last of them takes its group's
-    // surroundings with it, and with nothing left the menu closes.
+    // A cleared notification's line leaves the open menu. The last one takes
+    // its group's tile slab or the rule under the group along, and the card
+    // shrinks toward its anchor.
     private fun removeNotificationRow(row: View) {
-        (row.parent as? ViewGroup)?.removeView(row)
+        val parent = row.parent as? ViewGroup ?: return
+        parent.removeView(row)
+        notificationRows.remove(row)
         rowCount--
-        notificationRows--
-        if (notificationRows <= 0) {
-            notificationTiles?.let { content.removeView(it) }
-            notificationTrailer?.let { content.removeView(it) }
-            notificationTiles = null
-            notificationTrailer = null
+        if (notificationRows.isEmpty()) {
+            if (parent !== content && parent.isEmpty()) content.removeView(parent)
+            while (content.childCount > 0 && content.getChildAt(0).tag == SEPARATOR) content.removeViewAt(0)
         }
-        if (rowCount <= 0) {
-            dismiss()
-            return
-        }
-        content.post { refit() }
+        if (!hasRows) dismiss() else refit()
     }
 
-    // Where show() put the card, for refit().
-    private class Placement(
-        val left: Int,
-        val top: Int,
-        val bottom: Int,
-        val above: Boolean,
-        val windowWidth: Int,
-        val windowHeight: Int
-    )
+    // Where show() put the card, so a row taken out can shrink it in place.
+    private data class Placement(val left: Int, val top: Int, val height: Int, val above: Boolean, val maxHeight: Int)
 
-    private var placement: Placement? = null
+    private var placed: Placement? = null
 
-    // The window was sized to the menu as shown; after a row leaves, measure
-    // again and pull the window in around what is left. A menu opened above
-    // its anchor keeps its bottom edge where it was, so it stays next to it.
     private fun refit() {
-        val placed = placement ?: return
+        val at = placed ?: return
         if (!popup.isShowing) return
         val pad = context.dp(SHADOW_PAD_DP)
         val root = popup.contentView
         root.measure(
-            View.MeasureSpec.makeMeasureSpec(placed.windowWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(placed.windowHeight, View.MeasureSpec.AT_MOST)
+            View.MeasureSpec.makeMeasureSpec(popup.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(at.maxHeight, View.MeasureSpec.AT_MOST)
         )
-        val cardHeight = root.measuredHeight - pad * 2
-        val top = if (placed.above) placed.bottom - cardHeight else placed.top
-        popup.update(placed.left - pad, top - pad, popup.width, root.measuredHeight)
+        val height = root.measuredHeight - pad * 2
+        val top = if (at.above) at.top + at.height - height else at.top
+        placed = at.copy(top = top, height = height)
+        popup.height = height + pad * 2
+        popup.update(at.left - pad, top - pad, popup.width, popup.height)
     }
 
     // dimmed: greyed, for an action this item can't have. It still takes a
@@ -574,7 +511,7 @@ class SupernovaPopupMenu(
             return
         }
         row.background = GradientDrawable().apply { setColor((0x1F shl 24) or (textColor and 0xFFFFFF)) }
-        (row.layoutParams as LinearLayout.LayoutParams).topMargin = if (tiles.childCount > 0) context.dp(2) else 0
+        (row.layoutParams as LinearLayout.LayoutParams).topMargin = if (tiles.isNotEmpty()) context.dp(2) else 0
         tiles.addView(row)
     }
 
@@ -667,7 +604,6 @@ class SupernovaPopupMenu(
         // long-press). The card fills the window, so its coordinates are the
         // window's too.
         val appWindow = (context as? android.app.Activity)?.window?.decorView ?: anchor
-        placement = Placement(cardLeft, cardTop, cardTop + cardHeight, above, window.width, window.height)
         // Out of the touch, or the anchor's middle, along the edge it faces.
         MenuMotion.show(
             popup,
@@ -677,6 +613,7 @@ class SupernovaPopupMenu(
         ) {
             popup.showAtLocation(appWindow, Gravity.NO_GRAVITY, cardLeft - pad, cardTop - pad)
         }
+        placed = Placement(cardLeft, cardTop, cardHeight, above, window.height)
         return this
     }
 
@@ -690,10 +627,7 @@ class SupernovaPopupMenu(
         }
         // A tile group stands apart by its own margins: no divider or card.
         if (grouped && group != Group.MAIN) {
-            if (lastGroup != group) {
-                tileGroup = newTileGroup()
-                if (group == Group.NOTIFICATION) notificationTiles = tileGroup
-            }
+            if (lastGroup != group) tileGroup = newTileGroup()
             lastGroup = group
             return
         }
@@ -707,15 +641,14 @@ class SupernovaPopupMenu(
         }
         if (lastGroup != null && lastGroup != group && !afterTiles) {
             // Android 12 spaces groups instead of ruling them apart.
-            val separator = if (style == PopupMenuStyle.ANDROID12) {
-                View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, context.dp(6))
-                }
+            if (style == PopupMenuStyle.ANDROID12) {
+                content.addView(
+                    View(context).apply { tag = SEPARATOR },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, context.dp(6))
+                )
             } else {
-                divider()
+                content.addView(divider().apply { tag = SEPARATOR })
             }
-            if (lastGroup == Group.NOTIFICATION) notificationTrailer = separator
-            content.addView(separator)
         }
         lastGroup = group
     }
@@ -811,18 +744,15 @@ class SupernovaPopupMenu(
         private const val ACTION_ICON_PAD_DP = 14
         private const val ACTION_ICONS_PER_ROW = 5
         private const val NOTIFICATION_ICON_DP = 18
+
+        // Kilonova: a notification wraps over up to three lines in a wider
+        // column than the other rows.
+        private const val NOTIFICATION_MAX_LINES = 3
+        private const val NOTIFICATION_TEXT_MAX_DP = 256
         private const val DIMMED_ALPHA = 0.38f
         // How far the shortcut card and tile groups sit in from the edge.
         private const val GROUP_INSET_DP = 8
-        // A notification wraps over up to three lines in a wider column than
-        // a label's, the last line fading out if it still runs over.
-        private const val NOTIFICATION_MAX_LINES = 3
-        private const val NOTIFICATION_TEXT_MAX_DP = 256
-        // Swiping a notification away: the share of its width it must travel
-        // to go, how far it fades on the way, and how long it takes to leave
-        // or return.
-        private const val SWIPE_DISMISS_SHARE = 0.35f
-        private const val SWIPE_FADE = 0.7f
-        private const val SWIPE_MS = 120L
+        // Marks the rule or gap between groups, for removeNotificationRow.
+        private const val SEPARATOR = "popup-separator"
     }
 }

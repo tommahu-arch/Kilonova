@@ -215,6 +215,7 @@
     <string name="category_finance">Финансы</string>
     <string name="drawer_icon_scale">Размер иконок</string>
     <string name="drawer_bg_opacity">Непрозрачность фона</string>
+    <string name="drawer_bg_blur">Размытие фона</string>
     <string name="drawer_fast_scroller">Быстрая прокрутка</string>
     <string name="drawer_labels">Подписи иконок</string>
     <string name="drawer_sort">Порядок сортировки</string>
@@ -852,6 +853,8 @@
     <string name="search_bar_chip_assistant">Ассистент</string>
     <string name="search_bar_chip_date">Дата</string>
     <string name="drawer_search_global">Поиск в меню приложений открывает общий поиск</string>
+    <string name="drawer_keyboard_turns_off_global">Это также отключит «Поиск в меню приложений открывает общий поиск», чтобы можно было печатать в строке поиска меню. Если снова включить эту настройку, клавиатура перестанет открываться вместе с меню.</string>
+    <string name="turn_on">Включить</string>
     <string name="search_web_for">%1$s: искать «%2$s»</string>
     <string name="search_demo_calc">12 × 8 = 96</string>
     <string name="search_demo_shortcut">Ярлык приложения</string>
@@ -956,6 +959,8 @@
     <string name="feed_card_colors">Цвета карточек</string>
     <string name="feed_edge_swipe">Открывать свайпом от левого края</string>
     <string name="feed_show_search">Строка поиска</string>
+    <string name="feed_bg_blur">Размытие фона</string>
+    <string name="feed_shade_color">Цвет затемнения</string>
     <string name="feed_show_media">Показывать во время воспроизведения</string>
     <string name="cards_media_title">Управление мультимедиа</string>
     <string name="feed_show_calendar">Показывать предстоящие события</string>

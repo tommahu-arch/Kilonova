@@ -18,11 +18,13 @@ import kotlinx.coroutines.flow.StateFlow
 // One notification line for the item popup menu: title/text plus the tap
 // intent. Bounded to PREVIEWS_PER_APP entries per app key.
 data class NotificationPreview(
-    val key: String,
     val title: String,
     val text: String,
     val contentIntent: PendingIntent?,
-    val postTime: Long
+    val postTime: Long,
+    // For a swipe in the popup to clear it (#424); null when the app
+    // marked it ongoing or not clearable, as the shade won't clear it.
+    val clearKey: String? = null
 )
 
 // What a Dynamic badge shows for an app: its newest badged notification's
@@ -78,14 +80,14 @@ class SupernovaNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
-        instance = this
+        live = java.lang.ref.WeakReference(this)
         handler.removeCallbacks(refreshRunnable)
         handler.post(refreshRunnable)
     }
 
     override fun onListenerDisconnected() {
         connected = false
-        instance = null
+        live = null
         handler.removeCallbacks(refreshRunnable)
         state.value = BadgeState()
         seen = emptyList()
@@ -212,11 +214,11 @@ class SupernovaNotificationListener : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return null
         return NotificationPreview(
-            key = sbn.key,
             title = title,
             text = text,
             contentIntent = sbn.notification.contentIntent,
-            postTime = sbn.postTime
+            postTime = sbn.postTime,
+            clearKey = sbn.key.takeIf { sbn.isClearable }
         )
     }
 
@@ -227,11 +229,6 @@ class SupernovaNotificationListener : NotificationListenerService() {
         @Volatile
         private var connected = false
 
-        // The running service, for clearing a notification from the shade.
-        @Volatile
-        private var instance: SupernovaNotificationListener? = null
-
-
         // What the latest refresh read, for the badge report (#344).
         @Volatile
         private var seen: List<BadgeReport.Seen> = emptyList()
@@ -241,6 +238,16 @@ class SupernovaNotificationListener : NotificationListenerService() {
 
         @Volatile
         private var rebindAsked = false
+
+        // The connected service, for clearing a notification from the popup.
+        @Volatile
+        private var live: java.lang.ref.WeakReference<SupernovaNotificationListener>? = null
+
+        // Clears one notification, as a swipe in the shade does (#424).
+        fun clear(key: String): Boolean {
+            val service = live?.get() ?: return false
+            return com.supernova.launcher.runLogged("clear notification") { service.cancelNotification(key) }.isSuccess
+        }
 
         // Access granted but no connection: some systems drop the binding
         // after an update or a kill and never bring it back on their own.
@@ -290,13 +297,6 @@ class SupernovaNotificationListener : NotificationListenerService() {
 
         fun countFor(packageName: String, userHash: Int): Int =
             state.value.counts["$userHash/$packageName"] ?: 0
-
-        // Clears one notification, by the key its preview carries. Its
-        // removal comes back through onNotificationRemoved, so the badges
-        // follow on their own.
-        fun dismiss(key: String) {
-            runCatching { instance?.cancelNotification(key) }
-        }
 
         fun previewsFor(packageName: String, userHash: Int): List<NotificationPreview> =
             previews["$userHash/$packageName"].orEmpty()

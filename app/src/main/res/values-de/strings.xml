@@ -197,6 +197,7 @@
     <string name="category_finance">Finanzen</string>
     <string name="drawer_icon_scale">Icon-Größe</string>
     <string name="drawer_bg_opacity">Deckkraft des Hintergrunds</string>
+    <string name="drawer_bg_blur">Unschärfe des Hintergrunds</string>
     <string name="drawer_fast_scroller">Schnellbildlauf</string>
     <string name="drawer_labels">Icon-Beschriftungen</string>
     <string name="drawer_sort">Sortierung</string>
@@ -816,6 +817,8 @@
     <string name="search_bar_chip_assistant">Assistent</string>
     <string name="search_bar_chip_date">Datum</string>
     <string name="drawer_search_global">Drawer-Suche öffnet die globale Suche</string>
+    <string name="drawer_keyboard_turns_off_global">Damit wird auch „Drawer-Suche öffnet die globale Suche“ ausgeschaltet, sodass du in der Suchleiste des Drawers tippen kannst. Schaltest du das wieder ein, öffnet sich die Tastatur nicht mehr mit dem Drawer.</string>
+    <string name="turn_on">Einschalten</string>
     <string name="search_web_for">„%2$s“ mit %1$s suchen</string>
     <string name="search_demo_calc">12 × 8 = 96</string>
     <string name="search_demo_shortcut">App-Verknüpfung</string>
@@ -920,6 +923,8 @@
     <string name="feed_card_colors">Kartenfarben</string>
     <string name="feed_edge_swipe">Durch Wischen vom linken Rand öffnen</string>
     <string name="feed_show_search">Suchleiste</string>
+    <string name="feed_bg_blur">Unschärfe des Hintergrunds</string>
+    <string name="feed_shade_color">Farbe der Abdunklung</string>
     <string name="feed_show_media">Bei Medienwiedergabe anzeigen</string>
     <string name="cards_media_title">Mediensteuerung</string>
     <string name="feed_show_calendar">Anstehende Termine anzeigen</string>

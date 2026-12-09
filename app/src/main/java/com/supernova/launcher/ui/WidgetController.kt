@@ -403,6 +403,19 @@ class WidgetController(
         return scrollingWidget != null
     }
 
+    // For a second finger on a widget handling the stream (#523): the
+    // launcher's two-finger gestures take it from the widget. Returns null
+    // when no widget had it, else whether trackWidgetScroll had been keeping
+    // the stream from the gesture detector.
+    fun releaseWidgetScroll(): Boolean? {
+        val owned = scrollingWidget != null || touchedWidget?.contentOwnsTouch == true
+        if (!owned) return null
+        val keptFromDetector = scrollingWidget != null
+        scrollingWidget = null
+        touchedWidget = null
+        return keptFromDetector
+    }
+
     // Widget host views are laid out inside the pager pages, so a plain
     // screen-rect test is enough - and it skips the pages parked off-screen.
     private fun widgetHostUnder(rawX: Float, rawY: Float): SupernovaWidgetHostView? {
@@ -570,8 +583,13 @@ class WidgetController(
     fun showResizeFrame(item: LauncherItem, widgetView: View) {
         dismissResizeFrame()
         // Subgrid positioning resizes in half cells; the frame counts in
-        // those steps.
-        val units = if (viewModel.state.value.prefs.subgrid) 2 else 1
+        // those steps. So does a widget that sits on half cells with it off
+        // (placed while it was on, or imported): a frame in whole cells was
+        // rounded off the widget, half a cell into its neighbour, and found
+        // no room to grow (#536).
+        val shown = viewModel.state.value
+        val onHalfCells = shown.model.items.firstOrNull { it.id == item.id }?.halfCells ?: item.halfCells
+        val units = WidgetResizeUnits.of(shown.prefs.subgrid, onHalfCells)
         fun rect(cellX: Int, cellY: Int, spanX: Int, spanY: Int) = WorkspaceGeometry.CellRect(
             cellX / units.toFloat(), cellY / units.toFloat(),
             (cellX + spanX) / units.toFloat(), (cellY + spanY) / units.toFloat()
@@ -931,11 +949,12 @@ class WidgetController(
         else -> false
     }
 
-    fun isReconfigurable(item: LauncherItem): Boolean =
-        item.appWidgetId?.let(appWidgetManager::getAppWidgetInfo)?.let(WidgetFeatures::reconfigurable) == true
+    // Takes the widget id, so a feed widget card's menu offers it too (#417).
+    fun isReconfigurable(widgetId: Int?): Boolean =
+        widgetId?.let(appWidgetManager::getAppWidgetInfo)?.let(WidgetFeatures::reconfigurable) == true
 
-    fun openWidgetSettings(item: LauncherItem) {
-        val widgetId = item.appWidgetId ?: return
+    fun openWidgetSettings(widgetId: Int?) {
+        widgetId ?: return
         val opened = runCatching {
             appWidgetHost.startAppWidgetConfigureActivityForResult(
                 activity, widgetId, 0, REQUEST_RECONFIGURE_WIDGET, PendingStarts.options()

@@ -114,7 +114,7 @@ class AppCatalog(
                     work = isWork
                 )
             }
-        }.let { apps -> LabelOrder.sorted(apps) { it.label } }
+        }.let { apps -> LabelOrder.sorted(OwnSettings.addedTo(apps, OwnSettings.app(context, ownSerial))) { it.label } }
         activityInfoByKey = infoCache
         return apps
     }
@@ -554,7 +554,8 @@ class AppCatalog(
     // The icon an app ships for its launcher entry: today's date icon for
     // one that has them (Google Calendar), else its launcher icon.
     private fun appOwnIcon(packageName: String, className: String, user: UserHandle): Drawable? {
-        val info = resolveActivity(packageName, className, user) ?: return null
+        val info = resolveActivity(packageName, className, user)
+            ?: return ownSettingsIcon(packageName, className, user)
         return dynamicIcons.forDay(info, today()) ?: activityIcon(packageName, className, user)
     }
 
@@ -662,6 +663,7 @@ class AppCatalog(
     // or the one named `className` when the package has several.
     fun mainActivityFor(packageName: String, userSerial: Long, className: String? = null): LaunchableApp? {
         val user = userForSerial(userSerial) ?: return null
+        if (OwnSettings.isIt(context, packageName, className, user)) return OwnSettings.app(context, userSerial)
         val info = runCatching { launcherApps.getActivityList(packageName, user) }
             .getOrDefault(emptyList())
             .firstOrNull { className == null || it.componentName.className == className } ?: return null
@@ -811,6 +813,7 @@ class AppCatalog(
         options: android.os.Bundle? = null
     ) {
         val user = requireNotNull(userForSerial(app.userSerial)) { "Unknown user ${app.userSerial}" }
+        if (OwnSettings.started(context, app, user, sourceBounds, options)) return
         launcherApps.startMainActivity(
             ComponentName(app.packageName, app.className), user, sourceBounds, options
         )
@@ -890,6 +893,19 @@ class AppCatalog(
     // Kilonova's own entries, taken from its own resources: One UI gives
     // launchers a legacy icon already cut to its squircle, which cropped the
     // frame drawn into Kilonova's icons. (Kilonova modification.)
+    // Kilonova: Settings is no launcher entry any more (OwnSettings, #518),
+    // so its icon comes from the manifest. Loaded from our own resources, as
+    // in activityIcon: the system's copy of a legacy icon may come cut to
+    // One UI's squircle.
+    private fun ownSettingsIcon(packageName: String, className: String, user: UserHandle): Drawable? {
+        if (!OwnSettings.isIt(context, packageName, className, user)) return null
+        val res = runCatching {
+            context.packageManager.getActivityInfo(android.content.ComponentName(packageName, className), 0).iconResource
+        }.getOrDefault(0)
+        if (res != 0) runCatching { context.getDrawable(res) }.getOrNull()?.let { return it }
+        return OwnSettings.icon(context, packageName, className, user)
+    }
+
     private fun activityIcon(packageName: String, className: String, user: UserHandle): Drawable? {
         val info = resolveActivity(packageName, className, user) ?: return null
         if (packageName == context.packageName) {
@@ -960,7 +976,7 @@ class AppCatalog(
     companion object {
         // Bumped when a render changes how an icon looks for the same
         // settings, so the disk cache starts over.
-        const val DISK_FORMAT = 7
+        const val DISK_FORMAT = 8
 
         // Marks a Large icon's copy in a cache key.
         const val LARGE_KEY = "^large"

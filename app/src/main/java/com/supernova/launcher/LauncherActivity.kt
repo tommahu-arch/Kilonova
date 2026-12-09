@@ -178,6 +178,9 @@ class LauncherActivity :
     private var drawerKeptBehindLaunch = false
     // Circle's and Adaptive icon's launcher-side part (launchWithAnimation).
     private val launchPrelude by lazy { com.supernova.launcher.ui.LaunchPrelude(binding.root) }
+    // The wallpaper's blur behind the drawer and the feed: one per window,
+    // each page holding a source of its own.
+    private val windowBlur by lazy { com.supernova.launcher.ui.WindowBlur(window) }
     // Custom cards on every surface that shows them: one look, one way to
     // launch, edit and pin.
     private val cards by lazy {
@@ -410,6 +413,10 @@ class LauncherActivity :
 
     // Guard so system-chrome window calls run only when the prefs change.
     private var appliedSystemChrome: List<Any>? = null
+    // The bars' icon tints as last set (applyBarIcons), and whether the
+    // drawer covers the bars now: Automatic reads its surface then.
+    private var appliedBarIcons: Pair<Boolean, Boolean>? = null
+    private var drawerOverBars = false
 
     // Save-APK flow: the SAF launcher is registered up front; the popup row
     // parks the source path here until the document is picked.
@@ -775,6 +782,8 @@ class LauncherActivity :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // AppCompat re-applied the app language as the process default (#485).
+        AppLanguage.keepPhoneDefault(this)
         val moved = newConfig.orientation != lastConfigOrientation ||
             newConfig.screenWidthDp != lastConfigWidthDp ||
             newConfig.screenHeightDp != lastConfigHeightDp
@@ -821,6 +830,7 @@ class LauncherActivity :
         appliedDockChrome = null
         renderedDock = null
         appliedSystemChrome = null
+        appliedBarIcons = null
         widgets.clearReportedSizes()
 
         val state = viewModel.state.value
@@ -978,9 +988,17 @@ class LauncherActivity :
         }
     }
 
+    // The colors last acted on. A live wallpaper can report its colors over
+    // and over unchanged, and each report rebound every page, in the
+    // background too (#500); all that follows reads only these colors.
+    private var handledWallpaperColors: android.app.WallpaperColors? = null
+
     private val wallpaperColorsListener =
-        WallpaperManager.OnColorsChangedListener { _, which ->
+        WallpaperManager.OnColorsChangedListener { colors, which ->
             if (which and WallpaperManager.FLAG_SYSTEM != 0) {
+                if (colors != null && colors == handledWallpaperColors) return@OnColorsChangedListener
+                handledWallpaperColors = colors
+                if (colors != null) com.supernova.launcher.ui.WallpaperStatusIcons.announced = colors
                 com.supernova.launcher.ui.theme.Styles.onWallpaperChanged()
                 // A Wallpaper palette's themed icons: nothing recreates the
                 // activity for that one.
@@ -1054,6 +1072,9 @@ class LauncherActivity :
 
     override fun onStart() {
         super.onStart()
+        // Before the widgets start: AppCompat's onStart made the app
+        // language the process default (#485; Android 9 has no post-start).
+        AppLanguage.keepPhoneDefault(this)
         MainStallWatch.start()
         startedSinceResume = true
         widgets.startListening()
@@ -1095,6 +1116,12 @@ class LauncherActivity :
         // open is one they came back to, not one parked behind an app.
         drawerKeptBehindLaunch = false
         reopenDockIfAutoClosed()
+        // The bars' tints again, set or not: the wallpaper may have changed
+        // with nothing announced while an app was in front, and the window
+        // may not have kept what was set before it was shown (#502). Edit
+        // mode's sheet sets the navigation bar's own.
+        val editing = ::editMode.isInitialized && editMode.isOpen
+        if (::binding.isInitialized && !editing) applyBarIcons(viewModel.state.value.prefs, force = true)
     }
 
     override fun onPause() {
@@ -1123,6 +1150,9 @@ class LauncherActivity :
         // An active drawer pull owns the stream until the finger lifts; it
         // runs before the visibility gate below, which the pull itself trips.
         if (drawerPullActive) return continueDrawerPull(ev)
+        // Two fingers that took the stream from a widget keep it to the lift.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) twoFingersOwnStream = false
+        if (twoFingersOwnStream) return continueTwoFingerStream(ev)
         // Edit mode offers Resize too: a drag on that frame's edge is the frame's,
         // unless the press is on what edit mode puts over the page.
         val framedInEditMode = ::editMode.isInitialized && editMode.isOpen && !editMode.pressOnChrome(ev)
@@ -1168,6 +1198,9 @@ class LauncherActivity :
         }
         if (heldBySwipe(ev)) return true
         if (indicatorTaps.onTouch(ev)) return true
+        // A second finger on a widget handling the stream: the two-finger
+        // home gestures take it (#523). One finger still scrolls the widget.
+        if (ev.pointerCount >= 2) widgets.releaseWidgetScroll()?.let { return takeStreamFromWidget(ev, it) }
         // A widget scrolling its own content owns the vertical stream. The
         // detector observes without consuming, so otherwise a drag inside a
         // list widget also read as the home swipe-up/down binding and fired
@@ -1189,7 +1222,10 @@ class LauncherActivity :
         // Gestures observe every event without consuming it, so drags, page
         // swipes and icon taps keep working underneath - until a swipe up or
         // down runs mid-stream: the views are cancelled and it takes the rest.
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) gestureDetector.moveSwipesAllowed = !inGestureStrip(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            gestureDetector.moveSwipesAllowed = !inGestureStrip(ev)
+            gestureDetector.moveSwipeDownAllowed = !inOneHandedZone(ev)
+        }
         gestureDetector.onTouchEvent(ev)
         if (gestureDetector.takeSwipedMidStream()) return takeStreamForSwipe(ev)
         trackDockSwipe(ev)
@@ -1219,6 +1255,39 @@ class LauncherActivity :
         cancel.recycle()
         return true
     }
+
+    // A second finger landed on a widget handling the stream: the widget is
+    // cancelled and the rest of the stream goes to the gesture detector
+    // alone. A detector the widget kept the stream from (since the press, or
+    // since it claimed it) starts afresh at the second finger: reset by a
+    // one-finger cancel, which no two-finger state left from an earlier
+    // stream can read as a swipe's lift.
+    private fun takeStreamFromWidget(ev: MotionEvent, detectorMissedStream: Boolean): Boolean {
+        twoFingersOwnStream = true
+        drawerPullArmed = false
+        val cancel = MotionEvent.obtain(ev)
+        cancel.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+        if (detectorMissedStream) {
+            val reset = MotionEvent.obtain(ev.downTime, ev.eventTime, MotionEvent.ACTION_CANCEL, ev.x, ev.y, 0)
+            gestureDetector.onTouchEvent(reset)
+            reset.recycle()
+        }
+        gestureDetector.onTouchEvent(ev)
+        return true
+    }
+
+    private fun continueTwoFingerStream(ev: MotionEvent): Boolean {
+        gestureDetector.onTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            twoFingersOwnStream = false
+        }
+        return true
+    }
+
+    // Set while two fingers that took the stream from a widget own it.
+    private var twoFingersOwnStream = false
 
     // Set while a home swipe that ran mid-stream owns the rest of it.
     private var swipeOwnsStream = false
@@ -1354,6 +1423,19 @@ class LauncherActivity :
         val inset = ViewCompat.getRootWindowInsets(binding.root)
             ?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
         return inset > 0 && ev.y >= binding.root.height - inset
+    }
+
+    // A press low enough to start Android's one-handed mode, a swipe down
+    // to the bottom edge with gesture navigation. The system takes that swipe
+    // only once it has gone some way, from a band taller than the home bar's
+    // strip (AOSP's larger gesture height, 80dp), so a swipe down run
+    // mid-move from there beat it and both ran (#476).
+    private fun inOneHandedZone(ev: MotionEvent): Boolean {
+        val strip = ViewCompat.getRootWindowInsets(binding.root)
+            ?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+        if (strip <= 0) return false
+        val zone = maxOf(strip, (ONE_HANDED_ZONE_DP * resources.displayMetrics.density).toInt())
+        return ev.y >= binding.root.height - zone
     }
 
     private fun drawerPullAllowed(ev: MotionEvent): Boolean {
@@ -1554,6 +1636,7 @@ class LauncherActivity :
         drawer = DrawerController(
             binding = binding,
             viewModel = viewModel,
+            wallpaperBlur = windowBlur.source(),
             decorateIcon = { icon, app -> itemIcons.withBadge(icon, app.packageName, app.className, app.userSerial) },
             onAppClick = { view, app -> launchApp(app, view) },
             onAppLongPress = ::longPressNewApp,
@@ -1594,6 +1677,8 @@ class LauncherActivity :
         drawer.onFolderTouched = folderPopup::onFolderTouched
         drawer.onOpenStateChanged = { open ->
             animateWallpaperZoom(if (open) 1f else 0f)
+            drawerOverBars = open
+            applyBarIcons(viewModel.state.value.prefs)
         }
     }
 
@@ -1702,11 +1787,21 @@ class LauncherActivity :
             afterLaunch = {},
             dismiss = { hideDrawer() }
         )
-        // The home bar opens the drawer, not the search window: the drawer
+        // Immersive search (the default): the home bar opens the drawer, which
         // arrives with its own field focused and the keyboard up, whatever
-        // the drawer's keyboard setting. The bar's search chip and the
-        // gestures still reach the global overlay.
-        binding.desktopSearchBar.onTap = { if (!openSamsungFinder()) openDrawer(forSearch = true) }
+        // the drawer's keyboard setting. Window search: the bar opens the
+        // search window over the home screen instead (#488). The bar's
+        // search chip and the gestures reach the search window either way.
+        // A drawer field that is hidden, or hands its taps to the search
+        // window, would leave a plain drawer with nothing to type in: the
+        // bar opens the search window then too (#520).
+        binding.desktopSearchBar.onTap = {
+            when {
+                openSamsungFinder() -> Unit
+                homeBarOpensSearchWindow(viewModel.state.value.prefs) -> search.open()
+                else -> openDrawer(forSearch = true)
+            }
+        }
         binding.desktopSearchBar.prefs = { viewModel.state.value.prefs }
         binding.desktopSearchBar.onLongPress = { anchor -> showSearchBarMenu(anchor) }
     }
@@ -1819,6 +1914,7 @@ class LauncherActivity :
 
             }
         )
+        feed.wallpaperBlur = windowBlur.source()
         feed.setStatusBarHidden = { hidden ->
             if (feedHidesStatusBar != hidden) {
                 feedHidesStatusBar = hidden
@@ -2092,10 +2188,9 @@ class LauncherActivity :
     // Status bar visibility/icon tint, nav bar transparency and rotation
     // (Part E). Guarded so repeat emissions don't touch the window.
     private fun applySystemChrome(prefs: LauncherPrefs) {
-        val lightBars = com.supernova.launcher.ui.SystemBarIcons.lightStatusBar(this, prefs)
-        val lightNav = com.supernova.launcher.ui.SystemBarIcons.lightNavBar(this, prefs)
+        applyBarIcons(prefs)
         val key = listOf(
-            prefs.hideStatusBar, lightBars, lightNav, prefs.transparentNav,
+            prefs.hideStatusBar, prefs.transparentNav,
             prefs.transparentStatus, prefs.homeRotation,
             prefs.homeOrientation
         )
@@ -2103,11 +2198,6 @@ class LauncherActivity :
         appliedSystemChrome = key
 
         applyStatusBarVisibility(prefs.hideStatusBar || feedHidesStatusBar)
-
-        WindowInsetsControllerCompat(window, binding.root).apply {
-            isAppearanceLightStatusBars = lightBars
-            isAppearanceLightNavigationBars = lightNav
-        }
 
         window.statusBarColor =
             if (prefs.transparentStatus) android.graphics.Color.TRANSPARENT else android.graphics.Color.BLACK
@@ -2130,6 +2220,26 @@ class LauncherActivity :
         binding.navBarBand.isVisible = !prefs.transparentNav
 
         requestedOrientation = homeOrientationRequest(prefs)
+    }
+
+    // The status and navigation bar icon tints, from what is under the bars:
+    // the open drawer, or the home screen. Guarded, as every wallpaper read
+    // and prefs emission asks; force sets them again whatever was set.
+    private fun applyBarIcons(prefs: LauncherPrefs, force: Boolean = false) {
+        val surface = if (drawerOverBars) {
+            com.supernova.launcher.ui.theme.Styles.resolve(this, prefs)
+                .of(com.supernova.launcher.ui.theme.SurfaceId.DRAWER).surface
+        } else {
+            null
+        }
+        val icons = com.supernova.launcher.ui.SystemBarIcons.lightStatusBar(this, prefs, surface) to
+            com.supernova.launcher.ui.SystemBarIcons.lightNavBar(this, prefs, surface)
+        if (!force && icons == appliedBarIcons) return
+        appliedBarIcons = icons
+        WindowInsetsControllerCompat(window, binding.root).apply {
+            isAppearanceLightStatusBars = icons.first
+            isAppearanceLightNavigationBars = icons.second
+        }
     }
 
     // Landscape keeps the portrait grid: every icon stays in its cell,
@@ -3297,22 +3407,30 @@ class LauncherActivity :
         if (!viewModel.state.value.prefs.popupNotifications) return
         val user = viewModel.appCatalog().userForSerial(userSerial) ?: Process.myUserHandle()
         SupernovaNotificationListener.previewsFor(packageName, user.hashCode()).forEach { preview ->
-            menu.addNotification(
-                preview.title,
-                preview.text,
-                onDismiss = { SupernovaNotificationListener.dismiss(preview.key) }
-            ) {
+            // A swipe clears it, unless the app made it one the shade won't.
+            val clear: (() -> Unit)? = preview.clearKey?.let { key -> { SupernovaNotificationListener.clear(key) } }
+            menu.addNotification(preview.title, preview.text, clear) {
                 // The app's own tap intent; a stale one just no-ops.
                 runLogged("open notification") { preview.contentIntent?.let(PendingStarts::send) }
             }
         }
     }
 
+    // Opt-in: the Edit sheet's tick list of drawer tabs and folders, one tap
+    // from the drawer menu (#533). A private space app has none, and with no
+    // groups yet there is nothing to tick.
+    private fun addDrawerGroupsRow(menu: SupernovaPopupMenu, extras: Set<PopupExtraRow>, app: LaunchableApp) {
+        if (PopupExtraRow.DRAWER_GROUPS !in extras || app.privateSpace || viewModel.drawerGroups().isEmpty()) return
+        menu.addRow(getString(R.string.drawer_groups), R.drawable.ic_menu_drawer_groups) {
+            com.supernova.launcher.ui.DrawerGroupsPick.pickNow(this, viewModel, app)
+        }
+    }
+
     // The configurable extra rows (popupItemsHome/popupItemsDrawer). HIDE is
     // added by the drawer menu itself so it keeps its historical position.
     private fun addExtraRows(menu: SupernovaPopupMenu, extras: Set<PopupExtraRow>, app: LaunchableApp) {
-        // Opens the app's market:// page, which any installed store can
-        // take, so the row names no store.
+        // Opens the app's page in the store that installed it, or a
+        // market:// page any store can take, so the row names no store.
         if (PopupExtraRow.PLAY_STORE in extras) {
             menu.addRow(getString(R.string.popup_row_store), R.drawable.ic_menu_store) {
                 openPlayStore(app.packageName)
@@ -3482,6 +3600,7 @@ class LauncherActivity :
             source?.dismiss()
             AppEditSheet.show(this, lifecycleScope, viewModel, app, ::pickPhoto, fromDrawer = true)
         }
+        addDrawerGroupsRow(menu, extras, app)
         // A hidden app only gets here through search or Show hidden apps,
         // whatever the row setting.
         if (viewModel.isAppHidden(app)) {
@@ -3741,9 +3860,9 @@ class LauncherActivity :
                 }
                 // The widget's own settings screen, for widgets that offer it
                 // after they are placed.
-                if (widgets.isReconfigurable(item)) {
+                if (widgets.isReconfigurable(item.appWidgetId)) {
                     menu.addRow(getString(R.string.widget_settings), R.drawable.ic_menu_edit) {
-                        widgets.openWidgetSettings(item)
+                        widgets.openWidgetSettings(item.appWidgetId)
                     }
                 }
                 val widgetLabel = item.appWidgetId?.let(widgets::label)
@@ -3801,7 +3920,7 @@ class LauncherActivity :
         }
 
         if (!menu.hasRows) {
-            Toast.makeText(this, R.string.desktop_locked_toast, Toast.LENGTH_SHORT).show()
+            com.supernova.launcher.ui.DesktopLock.tellLocked(this, viewModel)
             return menu
         }
 
@@ -4171,11 +4290,7 @@ class LauncherActivity :
     }
 
     private fun openPlayStore(packageName: String) {
-        runCatching {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$packageName"))
-            )
-        }.onFailure {
+        if (!com.supernova.launcher.ui.AppStores.showApp(this, packageName)) {
             openUri("https://play.google.com/store/apps/details?id=$packageName")
         }
     }
@@ -4655,7 +4770,10 @@ class LauncherActivity :
                     label = app.label,
                     packageName = app.packageName,
                     className = app.className,
-                    userSerial = app.userSerial
+                    userSerial = app.userSerial,
+                    // The drawer entry's Hide label, which its tile in the
+                    // drawer honours, as the member's own (#493).
+                    appEdit = com.supernova.launcher.data.AppOverride(hideLabel = true).takeIf { app.hideLabel }
                 )
             }
             is com.supernova.launcher.data.GroupPick.Folder -> {
@@ -5187,23 +5305,36 @@ class LauncherActivity :
         val lines = iconBinding.label.maxLines
         val pad = iconBinding.root.paddingTop
         val gap = resources.getDimensionPixelSize(R.dimen.icon_label_gap)
-        return WorkspaceCanvas.IconFit(desktopIconBoxPx(prefs), pad) { size, room ->
+        val box = desktopIconBoxPx(prefs)
+        return WorkspaceCanvas.IconFit(box, pad) { size, cellIcon, room ->
             iconBinding.icon.updateLayoutParams { width = size; height = size }
-            fitDesktopLabel(iconBinding.label, textPx, linePx, lines, (room - gap).coerceAtLeast(0))
+            val scale = (cellIcon / box.toFloat()).coerceAtMost(1f)
+            fitDesktopLabel(iconBinding.label, textPx * scale, linePx, lines, (room - gap).coerceAtLeast(0))
         }
     }
 
     // The label under a fitted desktop icon. The icon has taken its size
-    // from the Icon size bar alone (#383), so the label takes what it left
-    // of the cell: its own size while a line fits, wrapping only where two
-    // do, and squeezed down to LABEL_FIT_MIN of its size where one does not.
-    private fun fitDesktopLabel(label: android.widget.TextView, textPx: Float, linePx: Int, lines: Int, roomPx: Int) {
+    // from the Icon size bar alone (#383), and the label keeps its own size
+    // beside it (`sizePx`), shrunk only by the scale a cell too small for the
+    // icon shrank the grid's icons by, as the Settings preview draws it.
+    // Squeezed into what the icon left of a short cell, it went down to 60%
+    // under big icons (#494). It wraps only where two lines fit.
+    private fun fitDesktopLabel(label: android.widget.TextView, sizePx: Float, linePx: Int, lines: Int, roomPx: Int) {
         if (label.isGone || linePx <= 0) return
-        val fit = (roomPx.toFloat() / linePx).coerceAtMost(1f)
-        val size = if (fit >= 1f) textPx else textPx * fit.coerceAtLeast(LABEL_FIT_MIN)
-        if (label.textSize != size) label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+        if (label.textSize != sizePx) label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizePx)
         val wanted = if (roomPx >= linePx * 2) lines else 1
         if (label.maxLines != wanted) label.maxLines = wanted
+    }
+
+    // Whether the home search bar opens the search window rather than the
+    // drawer: in Window style, or where the drawer's field can't be typed
+    // in (hidden, or handing its taps to the search window) (#520).
+    private fun homeBarOpensSearchWindow(prefs: LauncherPrefs): Boolean {
+        val drawerBar = SearchBarConfig.decode(prefs.searchBarConfig).drawer
+        val drawerTypable = !drawerBar.globalOnTap &&
+            com.supernova.launcher.ui.DrawerBarPlacement.fromConfig(drawerBar) !=
+            com.supernova.launcher.ui.DrawerBarPlacement.HIDDEN
+        return prefs.searchWindowMode == com.supernova.launcher.data.SearchWindowMode.WINDOW || !drawerTypable
     }
 
     // Wallpapers: the installed wallpaper apps, or an image from any folder.
@@ -5711,6 +5842,8 @@ class LauncherActivity :
 
         // Same vertical bias the gesture detector uses for swipe-up/down.
         private const val DRAWER_PULL_BIAS = 1.2f
+        // The band at the bottom where one-handed mode's swipe can start.
+        private const val ONE_HANDED_ZONE_DP = 80f
         // How long the Circle takes to fill the screen before the app opens.
         private const val CIRCLE_FILL_MS = 280L
         // How long a folder member action waits for its change to be saved.
@@ -5742,9 +5875,6 @@ class LauncherActivity :
         private const val ICON_ITEM_PADDING_DP = IconFitRoom.PADDING_DP
         private const val DOCK_ITEM_PADDING_H_DP = IconFitRoom.PADDING_DP
         private const val DOCK_ITEM_PADDING_V_DP = IconFitRoom.PADDING_DP
-        // The smallest a desktop label is squeezed to when the icon leaves
-        // it less than a line of the cell.
-        private const val LABEL_FIT_MIN = 0.6f
         private const val DOCK_SLOT_PADDING_V_DP = 2
         // A dock page turn; Launcher3 settles a flicked page in about this.
         private const val DOCK_SLIDE_MS = 300L
