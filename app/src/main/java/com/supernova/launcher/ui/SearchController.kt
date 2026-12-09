@@ -174,7 +174,8 @@ class SearchController(
     // Not while the keyboard is in private mode: nothing typed is kept then.
     private fun rememberQuery(query: String) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty() || viewModel.state.value.prefs.searchPrivateKeyboard) return
+        val prefs = viewModel.state.value.prefs
+        if (trimmed.isEmpty() || prefs.searchPrivateKeyboard || !prefs.searchHistory) return
         viewModel.recordSearch(trimmed)
         recentQueries = (listOf(trimmed) + recentQueries.filterNot { it.equals(trimmed, ignoreCase = true) })
             .take(com.supernova.launcher.data.LauncherPreferences.MAX_RECENT_SEARCHES)
@@ -414,7 +415,10 @@ class SearchController(
                 userForSerial = { viewModel.appCatalog().userForSerial(it) },
                 iconOf = { viewModel.appCatalog().shortcutIcon(it) },
                 searchableApps = { viewModel.searchableApps() },
-                nonDefaultApps = { com.supernova.launcher.search.NonDefaultApps.of(context.applicationContext) }
+                nonDefaultApps = { com.supernova.launcher.search.NonDefaultApps.of(context.applicationContext) },
+                homeShortcuts = {
+                    viewModel.state.value.model.items.mapNotNullTo(HashSet(), ShortcutSearchProvider::homeKey)
+                }
             ),
             ContactSearchProvider(context.applicationContext) {
                 viewModel.state.value.prefs.searchContactCards
@@ -458,9 +462,8 @@ class SearchController(
     }
 
     private fun submitResults(surface: Surface, query: String) {
-        surface.adapter.submitResults(
-            surface.lastResults, query, topHit(surface, query), viewModel.state.value.prefs.searchAppsOneRow
-        )
+        val prefs = viewModel.state.value.prefs
+        surface.adapter.submitResults(surface.lastResults, query, topHit(surface, query), prefs, prefs.searchAppsOneRow)
     }
 
     // The list's colors and column count, per surface and only when the
@@ -481,7 +484,7 @@ class SearchController(
         val plate = styles.of(SurfaceId.DRAWER)
         val cards = styles.of(SurfaceId.CARDS)
         surface.adapter.columns = columns
-        surface.adapter.setAppearance(prefs, plate.accent, plate.text, cards.surface, cards.text)
+        surface.adapter.setAppearance(plate.accent, plate.text, cards.surface, cards.text)
         surface.cards?.setAppearance(cards.surface, cards.text, cards.accent)
     }
 
@@ -627,8 +630,18 @@ class SearchController(
     // the recent apps, as the reference's window does: it is not a second
     // drawer, and it stays the size of what it shows (#456).
     private fun showZeroState() {
-        val frequent = viewModel.recentApps(gridColumns())
-        val shortcuts = SuggestedShortcuts.pills(viewModel)
+        val prefs = viewModel.state.value.prefs
+        // Each list has its own switch (#368, #509); the store keeps the
+        // queries, so turning Recent searches back on brings them back.
+        val frequent = if (prefs.searchRecentApps) viewModel.recentApps(gridColumns()) else emptyList()
+        val queries = if (prefs.searchHistory) recentQueries else emptyList()
+        // Suggested shortcuts are app shortcuts too: "Search app shortcuts"
+        // off leaves them out (#510).
+        val shortcuts = if (prefs.searchShortcuts) {
+            SuggestedShortcuts.pills(viewModel)
+        } else {
+            emptyList()
+        }
         // Folder members live inside their folder, as in the drawer.
         // A folder inside another (#229) lives inside it too.
         val groups = if (windowMode()) {
@@ -653,7 +666,9 @@ class SearchController(
         }
         val surface = overlaySurface ?: return
         styleSurface(surface)
-        surface.adapter.submitZeroState(shortcuts, frequent, allApps, folders, recentQueries)
+        surface.adapter.submitZeroState(
+            prefs, shortcuts, frequent, allApps, folders, queries
+        )
     }
 
     private fun openContact(contact: SearchResult.Contact) {

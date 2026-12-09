@@ -30,7 +30,7 @@ Please report Supernova issues there, not here.
 * **Dock drag and drop:** dropping an icon on the dock inserts it and shifts its neighbours, with a
   live preview and slot snapping. Settings > Dock > Advanced > Lock dock stops dock icons and docked
   folders from being moved, dropped onto or removed.
-* **Notifications in the icon menu:** rows wrap over up to three lines and are dismissed with a swipe.
+* **Notifications in the icon menu:** rows wrap over up to three lines in a wider column.
 * **Folder tap action:** a swipe-to-open folder can launch an app, shortcut or launcher action when
   tapped.
 * **Store categories for Drawer groups:** a group can take apps by Google Play or F-Droid category,
@@ -44,7 +44,7 @@ Please report Supernova issues there, not here.
 * **Own name and icons:** installs as `com.kilonova.launcher`, next to Supernova, with its own framed
   icons.
 
-Kilonova follows Supernova's development branch; the current release carries its 0.2.4 changes.
+Kilonova follows Supernova's development branch; the current release carries its 0.3.3 changes and some later ones.
 
 ## Distribution
 

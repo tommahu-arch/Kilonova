@@ -206,6 +206,7 @@
     <string name="category_finance">Finanças</string>
     <string name="drawer_icon_scale">Tamanho dos ícones</string>
     <string name="drawer_bg_opacity">Opacidade do fundo</string>
+    <string name="drawer_bg_blur">Desfoque do fundo</string>
     <string name="drawer_fast_scroller">Barra de rolagem rápida</string>
     <string name="drawer_labels">Rótulos dos ícones</string>
     <string name="drawer_sort">Ordem dos apps</string>
@@ -834,6 +835,8 @@
     <string name="search_bar_chip_assistant">Assistente</string>
     <string name="search_bar_chip_date">Data</string>
     <string name="drawer_search_global">Usar a pesquisa global na gaveta</string>
+    <string name="drawer_keyboard_turns_off_global">Isso também desativa “Usar a pesquisa global na gaveta”, para você digitar na barra de pesquisa da própria gaveta. Se ativar de novo, o teclado deixa de abrir com a gaveta.</string>
+    <string name="turn_on">Ativar</string>
     <string name="search_web_for">Pesquisar “%2$s” com %1$s</string>
     <string name="search_demo_calc">12 × 8 = 96</string>
     <string name="search_demo_shortcut">Atalho do app</string>
@@ -938,6 +941,8 @@
     <string name="feed_card_colors">Cores dos cartões</string>
     <string name="feed_edge_swipe">Abrir deslizando da borda esquerda</string>
     <string name="feed_show_search">Barra de pesquisa</string>
+    <string name="feed_bg_blur">Desfoque do fundo</string>
+    <string name="feed_shade_color">Cor do sombreamento</string>
     <string name="feed_show_media">Mostrar quando houver mídia tocando</string>
     <string name="cards_media_title">Controles de mídia</string>
     <string name="feed_show_calendar">Mostrar próximos eventos</string>

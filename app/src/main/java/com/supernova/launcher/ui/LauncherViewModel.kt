@@ -102,6 +102,9 @@ class LauncherViewModel(
     private val privateSpaceFlow = MutableStateFlow<PrivateSpace?>(null)
     private val pausedAppsFlow = MutableStateFlow(PausedApps())
     private val currentPageFlow = MutableStateFlow(0)
+    // Above init: the startup scan reads it from a background thread that can
+    // get there before the constructor reaches a later line.
+    private val appListCache by lazy { com.supernova.launcher.data.AppListCache(getApplication()) }
     // Launch counts for most-used sort; device-local, collected eagerly.
     private var launchCounts: Map<String, Int> = emptyMap()
     private var recentLaunches: List<String> = emptyList()
@@ -511,8 +514,6 @@ class LauncherViewModel(
     // An app's own launcher activity, the first the system lists for it.
     private fun mainActivityOf(packageName: String, userSerial: Long): String? =
         catalog.mainActivityFor(packageName, userSerial)?.className
-
-    private val appListCache by lazy { com.supernova.launcher.data.AppListCache(getApplication()) }
 
     // Catching up on uninstalls the launcher missed (its process was gone
     // when the app went): an item whose app is no longer installed goes, as
@@ -1940,7 +1941,7 @@ class LauncherViewModel(
                 picked.json, ::isInstalled, widgetBoundCheck(), preview = preview
             )
             is PickedBackup.Other -> repository.importLayout(
-                picked.layout,
+                com.supernova.launcher.data.imports.PhonePalette.applied(getApplication(), picked.layout),
                 preferences.snapshot(),
                 LayoutConverter.Phone(
                     activityFor = catalog::launchActivity,

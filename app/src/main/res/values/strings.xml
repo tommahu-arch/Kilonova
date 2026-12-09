@@ -219,6 +219,7 @@
     <string name="category_finance">Finance</string>
     <string name="drawer_icon_scale">Icon size</string>
     <string name="drawer_bg_opacity">Background opacity</string>
+    <string name="drawer_bg_blur">Background blur</string>
     <string name="drawer_fast_scroller">Fast scroller</string>
     <string name="drawer_labels">Icon labels</string>
     <string name="drawer_sort">Sort order</string>
@@ -331,6 +332,7 @@
     <string name="label_size">Label size</string>
     <string name="label_size_value">%1$d sp</string>
     <string name="label_color">Label color</string>
+    <string name="style_home_label_color">Home screen label color</string>
     <string name="label_shadow">Label shadow</string>
     <string name="icon_shadow">Icon shadow</string>
     <string name="icon_glass">Glass background</string>
@@ -751,6 +753,9 @@
     <string name="widget_overlap">Allow placing items over widgets</string>
     <string name="widget_padding">Widget padding</string>
     <string name="desktop_locked_toast">Layout is locked</string>
+    <!-- The button on the "Layout is locked" message, and what it says once pressed. -->
+    <string name="desktop_unlock">Unlock</string>
+    <string name="desktop_unlocked_toast">Layout unlocked</string>
     <string name="page_indicator">Page indicator</string>
     <string name="page_indicator_auto_hide">Auto-hide page indicator</string>
     <string name="page_indicator_auto_hide_summary">Show it only while changing pages</string>
@@ -964,11 +969,16 @@
     <string name="search_bar_hint_text">Show “Search” text</string>
     <string name="drawer_bar_hint_text">Show “Search” text</string>
     <string name="search_window_hint_text">Show “Search” text</string>
+    <string name="search_recent_searches">Recent searches</string>
+    <string name="search_recent_searches_summary">Kept only while Private keyboard is off</string>
+    <string name="search_recent_apps">Recent apps</string>
     <string name="search_bar_chips">Buttons</string>
     <string name="search_bar_chip_voice">Voice search</string>
     <string name="search_bar_chip_assistant">Assistant</string>
     <string name="search_bar_chip_date">Date</string>
     <string name="drawer_search_global">Drawer search opens global search</string>
+    <string name="drawer_keyboard_turns_off_global">This also turns off “Drawer search opens global search”, so you can type in the drawer’s own search bar. Turning that back on stops the keyboard from opening with the drawer.</string>
+    <string name="turn_on">Turn on</string>
     <!-- %1$s is the search engine, %2$s what to search for. -->
     <string name="search_web_for">Search %1$s for “%2$s”</string>
     <string name="search_demo_calc">12 × 8 = 96</string>
@@ -1072,6 +1082,7 @@
     <!-- Under Popup menu items: how many extra rows each menu has. -->
     <string name="popup_rows_summary">%1$d on Home · %2$d in the drawer</string>
     <string name="popup_notifications">Notifications in popup</string>
+    <string name="popup_notification_count">Notifications shown</string>
     <string name="popup_row_store">Show in store</string>
     <string name="popup_row_close_app">Close app</string>
     <!-- Long-press menu items for an app. Relaunch closes it and opens it again. -->
@@ -1104,6 +1115,8 @@
     <string name="feed_card_colors">Card colors</string>
     <string name="feed_edge_swipe">Open with a left-edge swipe</string>
     <string name="feed_show_search">Search bar</string>
+    <string name="feed_bg_blur">Background blur</string>
+    <string name="feed_shade_color">Shade color</string>
     <string name="feed_show_media">Show when media is playing</string>
     <string name="cards_media_title">Media controls</string>
     <string name="feed_show_calendar">Show upcoming events</string>

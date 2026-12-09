@@ -206,6 +206,7 @@
     <string name="category_finance">Finance</string>
     <string name="drawer_icon_scale">Taille des icônes</string>
     <string name="drawer_bg_opacity">Opacité de l’arrière-plan</string>
+    <string name="drawer_bg_blur">Flou de l\'arrière-plan</string>
     <string name="drawer_fast_scroller">Défilement rapide</string>
     <string name="drawer_labels">Libellés des icônes</string>
     <string name="drawer_sort">Ordre de tri</string>
@@ -834,6 +835,8 @@
     <string name="search_bar_chip_assistant">Assistant</string>
     <string name="search_bar_chip_date">Date</string>
     <string name="drawer_search_global">La recherche du tiroir ouvre la recherche globale</string>
+    <string name="drawer_keyboard_turns_off_global">Cela désactive aussi « La recherche du tiroir ouvre la recherche globale », pour que vous puissiez taper dans la barre de recherche du tiroir. Si vous la réactivez, le clavier ne s’ouvrira plus avec le tiroir.</string>
+    <string name="turn_on">Activer</string>
     <string name="search_web_for">Rechercher « %2$s » sur %1$s</string>
     <string name="search_demo_calc">12 × 8 = 96</string>
     <string name="search_demo_shortcut">Raccourci d’appli</string>
@@ -938,6 +941,8 @@
     <string name="feed_card_colors">Couleurs des cartes</string>
     <string name="feed_edge_swipe">Ouvrir par un balayage depuis le bord gauche</string>
     <string name="feed_show_search">Barre de recherche</string>
+    <string name="feed_bg_blur">Flou de l\'arrière-plan</string>
+    <string name="feed_shade_color">Couleur de l\'ombrage</string>
     <string name="feed_show_media">Afficher pendant la lecture multimédia</string>
     <string name="cards_media_title">Commandes multimédia</string>
     <string name="feed_show_calendar">Afficher les événements à venir</string>
