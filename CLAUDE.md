@@ -43,8 +43,9 @@ Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.20, JVM target 17.
 Releases: https://github.com/tommahu-arch/Kilonova/releases (Kilonova-<version>.apk). Current: v0.0.13.
 Upstream's own tags (v0.1.7 ... v0.2.1) are in the repo; Kilonova's start at v0.0.1 and must not reuse them.
 - Version lives in `app/build.gradle.kts`: `versionName` (0.0.N) and `versionCode`. versionCode must only go up
-  (0.0.1 = 1, 0.0.2 = 22, 0.0.3 = 23, 0.0.4 = 24, 0.0.5 = 25, 0.0.6 = 26, 0.0.7 = 27, 0.0.8 = 28, 0.0.9 = 29, 0.0.10 = 30, 0.0.11 = 31, 0.0.12 = 32, 0.0.13 = 33). Upstream's What's new files `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
-  already cover 2..21, so Kilonova's codes start at 22 and skip those; add `<versionCode>.txt` for every release
+  (0.0.1 = 1, 0.0.2 = 22, 0.0.3 = 23, 0.0.4 = 24, 0.0.5 = 25, 0.0.6 = 26, 0.0.7 = 27, 0.0.8 = 28, 0.0.9 = 29, 0.0.10 = 30, 0.0.11 = 31, 0.0.12 = 32, 0.0.13 = 33; from 0.0.14 on, 1000 + N: 0.0.14 = 1014). Upstream's What's new files
+  `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` use small codes (2..21, then 33 for its v0.3.3 and up),
+  so Kilonova's own range 1000+ keeps them apart; `33.txt` stays Kilonova 0.0.13's. Add `<versionCode>.txt` for every release
   (it ships in the APK as `assets/<versionCode>.txt`; a missing file leaves About > What's new empty).
 - Signing: release key `~/.android/kilonova-release.jks`, passwords in the gitignored `keystore.properties` at the
   repo root. Never commit either. Every release must use this one key or installs can't update; back both up.
@@ -77,9 +78,9 @@ Decisions were made under Thomas Mahu's authority; do not change scope without a
   `data/DockInsert.kt` (pure shift plan), `LauncherRepository.withDockGap/movedToDock`,
   `LauncherActivity.handleDropToDock/renderDock`. When a page is full the old swap still applies; R2
   replaces that with overflow to a new page.
-- **R4 Notification rows in the icon menu (done, verified on tablet).** Wider column, up to 3 lines,
-  swipe left or right to dismiss via `cancelNotification`. Code: `notification/SupernovaNotificationListener.kt`
-  (`dismiss(key)`), `ui/SupernovaPopupMenu.kt` (`addNotification`, swipe, refit).
+- **R4 Notification rows in the icon menu (done, verified on tablet).** Wider column, up to 3 lines
+  (`SupernovaPopupMenu.addNotification`, `NOTIFICATION_MAX_LINES`/`NOTIFICATION_TEXT_MAX_DP`). Since 0.0.14 the
+  swipe-to-clear is upstream's (#424, `ui/SwipeAwayTouch.kt`, `SupernovaNotificationListener.clear`); ours was dropped.
   Persistent/non-clearable notifications are already excluded from badges by `BadgeCounting`, so no hide filter.
 - **Drawer icons (done, verified on device, merged into `main`).** App and Settings use Thomas's framed PNGs
   (`art/`, scaled into `mipmap-*dpi/ic_launcher_kilonova*.png`) as legacy, non-adaptive icons (Thomas's choice),
@@ -133,3 +134,7 @@ Decisions were made under Thomas Mahu's authority; do not change scope without a
 - A drag moves only views; the model is written at the drop and `renderDock` rebuilds the row, so any
   view-side preview state must be reset there (see `translationX = 0f`).
 - Dock ranks are `page * dockCount + slot`; code that shifts ranks must stay within one page.
+- Upstream runs detekt after `testDebugUnitTest` against `app/detekt-baseline.xml`. Kilonova's code is in that
+  baseline: on a merge conflict there, take upstream's copy and rerun `./gradlew :app:detektBaseline`.
+- Since upstream 0.3.3 (#518) Settings is no launcher entry: `SettingsLauncherAlias` has no LAUNCHER filter and
+  `data/OwnSettings.kt` adds it to the drawer; `AppCatalog.ownSettingsIcon` loads Kilonova's settings icon.
