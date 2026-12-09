@@ -151,7 +151,7 @@ class SupernovaNotificationListener : NotificationListenerService() {
                 .mapValues { (_, group) -> faceOf(group.maxBy { it.postTime }) }
         )
         // Latest title/text per app for the popup menu's preview lines; kept
-        // small (2 per app) and rebuilt wholesale so removals never leak.
+        // small (PREVIEWS_PER_APP per app) and rebuilt wholesale so removals never leak.
         // The same notifications as the badge: the preview shows the content
         // of an app "with a badge".
         previews = badged
@@ -223,7 +223,9 @@ class SupernovaNotificationListener : NotificationListenerService() {
     }
 
     companion object {
-        private const val PREVIEWS_PER_APP = 2
+        // Kilonova: up to Pref.POPUP_NOTIFICATIONS_MAX shown, the rest held
+        // back to replace a swiped-away one.
+        private const val PREVIEWS_PER_APP = 12
         private const val REFRESH_DELAY_MS = 100L
 
         @Volatile

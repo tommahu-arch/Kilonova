@@ -139,6 +139,9 @@ object Pref {
     // Dock pages; the settings slider reads it too.
     const val DOCK_PAGES_MAX = 5
 
+    // Kilonova: notifications an item popup shows at once.
+    const val POPUP_NOTIFICATIONS_MAX = 5
+
     // Background blur is a percent; the settings sliders and WindowBlur read it.
     const val BG_BLUR_MAX = 100
     // The feed page's shade while feedShadeColor is Default: black at half.
@@ -337,6 +340,7 @@ object Pref {
     val homeReturnToDefaultPage = bool("home_return_to_default_page")
     val searchBarConfig = text("search_bar_config")
     val popupNotifications = bool("popup_notifications")
+    val popupNotificationCount = int("popup_notification_count", 1..POPUP_NOTIFICATIONS_MAX)
     val popupCardBg = bool("popup_card_bg")
     val popupGroupShortcuts = bool("popup_group_shortcuts")
     val popupActionIcons = bool("popup_action_icons")

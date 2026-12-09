@@ -270,6 +270,30 @@ class SupernovaPopupMenu(
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun addNotification(title: String, text: String, onSwipeAway: (() -> Unit)? = null, onClick: () -> Unit) {
         beginGroup(Group.NOTIFICATION)
+        val row = notificationRow(title, text, onSwipeAway, onClick)
+        addGroupRow(row, content)
+        notificationRows.add(row)
+        rowCount++
+    }
+
+    // Kilonova: a notification held back from the open menu. When a shown one
+    // is swiped away, the first held one takes its place (refillNotification).
+    fun addNotificationReserve(title: String, text: String, onSwipeAway: (() -> Unit)?, onClick: () -> Unit) {
+        notificationReserve.addLast(ReservedNotification(title, text, onSwipeAway, onClick))
+    }
+
+    private class ReservedNotification(
+        val title: String,
+        val text: String,
+        val onSwipeAway: (() -> Unit)?,
+        val onClick: () -> Unit
+    )
+
+    private val notificationReserve = ArrayDeque<ReservedNotification>()
+
+    // The row for one notification, with its swipe when it can be cleared.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun notificationRow(title: String, text: String, onSwipeAway: (() -> Unit)?, onClick: () -> Unit): View {
         val label = SpannableStringBuilder().apply {
             if (title.isNotBlank()) {
                 append(title)
@@ -284,8 +308,6 @@ class SupernovaPopupMenu(
             label, icon, sub = true, onClick,
             lines = NOTIFICATION_MAX_LINES, textMaxDp = NOTIFICATION_TEXT_MAX_DP
         )
-        addGroupRow(row, content)
-        notificationRows.add(row)
         if (onSwipeAway != null) {
             row.setOnTouchListener(
                 SwipeAwayTouch {
@@ -294,7 +316,24 @@ class SupernovaPopupMenu(
                 }
             )
         }
+        return row
+    }
+
+    // Kilonova: the first held-back notification takes the place of the row
+    // just swiped away, with its look (padding, tile background, margins),
+    // and fades in. False when none is held back.
+    private fun refillNotification(parent: ViewGroup, at: Int, gone: View): Boolean {
+        val next = notificationReserve.removeFirstOrNull() ?: return false
+        val row = notificationRow(next.title, next.text, next.onSwipeAway, next.onClick)
+        row.setPaddingRelative(gone.paddingStart, gone.paddingTop, gone.paddingEnd, gone.paddingBottom)
+        gone.background?.constantState?.newDrawable()?.mutate()?.let { row.background = it }
+        (gone.layoutParams as? LinearLayout.LayoutParams)?.let { row.layoutParams = LinearLayout.LayoutParams(it) }
+        row.alpha = 0f
+        parent.addView(row, at)
+        row.animate().alpha(1f).setDuration(REFILL_FADE_MS).start()
+        notificationRows.add(row)
         rowCount++
+        return true
     }
 
     private val notificationRows = ArrayList<View>()
@@ -304,9 +343,14 @@ class SupernovaPopupMenu(
     // shrinks toward its anchor.
     private fun removeNotificationRow(row: View) {
         val parent = row.parent as? ViewGroup ?: return
+        val at = parent.indexOfChild(row)
         parent.removeView(row)
         notificationRows.remove(row)
         rowCount--
+        if (refillNotification(parent, at, row)) {
+            refit()
+            return
+        }
         if (notificationRows.isEmpty()) {
             if (parent !== content && parent.isEmpty()) content.removeView(parent)
             while (content.childCount > 0 && content.getChildAt(0).tag == SEPARATOR) content.removeViewAt(0)
@@ -749,6 +793,7 @@ class SupernovaPopupMenu(
         // column than the other rows.
         private const val NOTIFICATION_MAX_LINES = 3
         private const val NOTIFICATION_TEXT_MAX_DP = 256
+        private const val REFILL_FADE_MS = 180L
         private const val DIMMED_ALPHA = 0.38f
         // How far the shortcut card and tile groups sit in from the edge.
         private const val GROUP_INSET_DP = 8

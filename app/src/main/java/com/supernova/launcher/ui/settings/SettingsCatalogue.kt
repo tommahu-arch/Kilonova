@@ -1864,6 +1864,13 @@ object SettingsCatalogue {
                     }
                 ),
                 rows.needsNotificationAccess(R.string.popup_needs_access_summary) { it.popupNotifications },
+                SettingItem.Slider(
+                    R.string.popup_notification_count,
+                    min = 1, max = Pref.POPUP_NOTIFICATIONS_MAX,
+                    get = { it.popupNotificationCount },
+                    set = { viewModel.set(Pref.popupNotificationCount, it) },
+                    display = { it.toString() }
+                ).waitsOn(R.string.popup_notifications) { !it.popupNotifications },
                 rows.choice(
                     R.string.popup_style, com.supernova.launcher.ui.PopupMenuStyle.entries,
                     { it.popupStyle }, { EnumLabels.of(it) },

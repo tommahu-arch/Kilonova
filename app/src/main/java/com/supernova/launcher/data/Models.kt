@@ -529,6 +529,8 @@ data class LauncherPrefs(
     val searchBarConfig: String = "",
     // Notification title/text lines at the top of the item popup menu.
     val popupNotifications: Boolean = true,
+    // Kilonova: how many of them show at once; the rest refill swiped ones.
+    val popupNotificationCount: Int = 2,
     // App-shortcut rows render inside a rounded inner card (C3). On by
     // default.
     val popupCardBg: Boolean = true,

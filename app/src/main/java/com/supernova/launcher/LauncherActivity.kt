@@ -3406,12 +3406,18 @@ class LauncherActivity :
         packageName ?: return
         if (!viewModel.state.value.prefs.popupNotifications) return
         val user = viewModel.appCatalog().userForSerial(userSerial) ?: Process.myUserHandle()
-        SupernovaNotificationListener.previewsFor(packageName, user.hashCode()).forEach { preview ->
+        // Kilonova: the first popupNotificationCount show; the rest wait, and
+        // take a swiped-away one's place.
+        val shown = viewModel.state.value.prefs.popupNotificationCount
+        SupernovaNotificationListener.previewsFor(packageName, user.hashCode()).forEachIndexed { index, preview ->
             // A swipe clears it, unless the app made it one the shade won't.
             val clear: (() -> Unit)? = preview.clearKey?.let { key -> { SupernovaNotificationListener.clear(key) } }
-            menu.addNotification(preview.title, preview.text, clear) {
-                // The app's own tap intent; a stale one just no-ops.
-                runLogged("open notification") { preview.contentIntent?.let(PendingStarts::send) }
+            // The app's own tap intent; a stale one just no-ops.
+            val open = { runLogged("open notification") { preview.contentIntent?.let(PendingStarts::send) }; Unit }
+            if (index < shown) {
+                menu.addNotification(preview.title, preview.text, clear, open)
+            } else {
+                menu.addNotificationReserve(preview.title, preview.text, clear, open)
             }
         }
     }

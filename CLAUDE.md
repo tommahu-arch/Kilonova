@@ -81,6 +81,9 @@ Decisions were made under Thomas Mahu's authority; do not change scope without a
 - **R4 Notification rows in the icon menu (done, verified on tablet).** Wider column, up to 3 lines
   (`SupernovaPopupMenu.addNotification`, `NOTIFICATION_MAX_LINES`/`NOTIFICATION_TEXT_MAX_DP`). Since 0.0.14 the
   swipe-to-clear is upstream's (#424, `ui/SwipeAwayTouch.kt`, `SupernovaNotificationListener.clear`); ours was dropped.
+  Settings > Popup menu > Notifications shown (`Pref.popupNotificationCount`, 1..5, default 2): the rest of the app's
+  notifications (listener keeps 12) wait in `SupernovaPopupMenu.addNotificationReserve` and replace a swiped-away row
+  in place (`refillNotification`).
   Persistent/non-clearable notifications are already excluded from badges by `BadgeCounting`, so no hide filter.
 - **Drawer icons (done, verified on device, merged into `main`).** App and Settings use Thomas's framed PNGs
   (`art/`, scaled into `mipmap-*dpi/ic_launcher_kilonova*.png`) as legacy, non-adaptive icons (Thomas's choice),
