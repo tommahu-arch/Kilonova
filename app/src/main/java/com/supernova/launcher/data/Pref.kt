@@ -120,7 +120,8 @@ class ChoicePref<E : Enum<E>> internal constructor(
 // LauncherPreferences.set all follow from the two. The key strings are the
 // stored format: renaming one orphans what users have saved under it.
 object Pref {
-    private const val ICON_SCALE_MIN = 0.7f
+    const val ICON_PERCENT_MIN = 50
+    private const val ICON_SCALE_MIN = ICON_PERCENT_MIN / 100f
     private const val ICON_SCALE_MAX = 2f
     private const val BADGE_SCALE_MIN = 0.6f
     private const val BADGE_SCALE_MAX = 1.6f
@@ -193,11 +194,13 @@ object Pref {
     val desktopPaddingH = int("desktop_padding_h", 0..DESKTOP_PADDING_MAX)
     val desktopPaddingV = int("desktop_padding_v", 0..DESKTOP_PADDING_MAX)
     val desktopLocked = bool("desktop_locked")
+    val desktopAutoRelock = bool("desktop_auto_relock")
     val dockEnabled = bool("dock_enabled")
     val dockPages = int("dock_pages", 1..DOCK_PAGES_MAX)
     val dockBgStyle = choice("dock_bg_style", DockBgStyle.entries)
     val dockBgOpacity = float("dock_bg_opacity", 0f..1f)
     val dockBgRadius = int("dock_bg_radius", 0..DOCK_BG_RADIUS_MAX)
+    val dockBgBlur = int("dock_bg_blur", 0..BG_BLUR_MAX)
     val dockBgBehindNav = bool("dock_bg_behind_nav")
     val dockBgPadding = bool("dock_bg_padding")
     val dockLabels = bool("dock_labels")
@@ -257,6 +260,8 @@ object Pref {
     val iconNormalization = bool("icon_normalization")
     val iconShadow = bool("icon_shadow")
     val iconGlass = choice("icon_glass", IconGlass.entries)
+    val iconGlassFrost = int("icon_glass_frost", 0..PaneGlass.FROST_MAX)
+    val iconGlassTint = text("icon_glass_tint")
     val iconSwipeIndicator = bool("icon_swipe_indicator")
     val swipeMarkColor = text("swipe_mark_color")
     // The folder the backup pickers open in (a tree URI), "" for none.
@@ -281,6 +286,10 @@ object Pref {
     val folderShowCount = bool("folder_show_count")
     val folderMode = choice("folder_mode", FolderMode.entries)
     val folderShadow = bool("folder_shadow")
+    val folderGlass = choice("folder_glass", IconGlass.entries)
+    val folderGlassFrost = int("folder_glass_frost", 0..PaneGlass.FROST_MAX)
+    val folderGlassTint = text("folder_glass_tint")
+    val folderGlassBlur = int("folder_glass_blur", 0..BG_BLUR_MAX)
     val folderScroll = choice("folder_scroll", FolderScroll.entries)
     val folderIconShape = text("folder_icon_shape")
     val folderIconOutline = bool("folder_icon_outline")

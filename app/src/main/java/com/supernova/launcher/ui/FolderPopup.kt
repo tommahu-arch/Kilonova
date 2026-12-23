@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.PopupWindow
@@ -18,10 +19,34 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.GridLayoutManager
+import com.supernova.launcher.R
 import com.supernova.launcher.data.LauncherItem
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
+
+// Back is handled by PopupWindow itself. Speak while its content still
+// has focus, before dismiss hands the window back to the launcher (#650).
+private class FolderWindow(private val content: View, private var announceClose: Boolean) :
+    PopupWindow(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true) {
+
+    override fun dismiss() {
+        if (announceClose && isShowing) {
+            content.announceForAccessibility(content.context.getString(R.string.folder_closed))
+        }
+        super.dismiss()
+    }
+
+    fun dismissSilently(animate: Boolean) {
+        announceClose = false
+        dismiss(animate)
+    }
+}
+
+// Launches, replacements and cleanup are not a manual return to the launcher.
+internal fun PopupWindow.dismissForAction(animate: Boolean = true) {
+    if (this is FolderWindow) dismissSilently(animate) else dismiss(animate)
+}
 
 // Opens a folder in place over the workspace instead of in a modal dialog.
 // WINDOW mode is the classic anchored card; IMMERSIVE fills the screen over a
@@ -65,6 +90,13 @@ class FolderPopup(private val context: Context) {
         // so the only thing that could cut this shadow off is the card sitting
         // too close to the window's edge, which the margin below covers.
         shadow: Boolean = true,
+        // The folder glass settings (GlassPrefs.folder): the card as a glass
+        // pane in place of its colour, with no shadow, which would show
+        // through it. Null keeps the colour.
+        glass: com.supernova.launcher.data.PaneGlass? = null,
+        // The glass's Background blur in percent (GlassPrefs.folderBlur): what
+        // lies behind the card, blurred, where the phone blurs. 0 = none.
+        blurPercent: Int = 0,
         // Animations.enabled: false skips the open/close transition.
         animate: Boolean = true,
         // Duration multiplier from the animation-speed pref.
@@ -103,7 +135,7 @@ class FolderPopup(private val context: Context) {
                     it.data
                 },
                 FloatArray(4) { cornerRadiiDp[it] * density },
-                context.dp(24).toFloat()
+                context.dp(DEFAULT_WINDOW_RADIUS_DP).toFloat()
             )
         } else {
             surfaceColor?.let { color ->
@@ -111,6 +143,15 @@ class FolderPopup(private val context: Context) {
                 // sheet; mutate before recoloring so the sheet keeps its color.
                 (binding.folderCard.background?.mutate() as? GradientDrawable)?.setColor(color)
             }
+        }
+        if (glass != null) {
+            val density = context.resources.displayMetrics.density
+            binding.folderCard.background = GlassPillDrawable(
+                glass,
+                context.dp(DEFAULT_WINDOW_RADIUS_DP).toFloat(),
+                cornerRadiiDp?.let { dp -> FloatArray(dp.size) { dp[it] * density } },
+                edgePx = GLASS_EDGE_DP * density
+            )
         }
         // The title row reads on the card's own color: a fixed hint was white
         // on the light theme's white card. The hint only shows while the name
@@ -171,6 +212,7 @@ class FolderPopup(private val context: Context) {
         } ?: 0
         adapter.cellWidthPx = gridWidth / columns
 
+        var closing = false
         when (scroll) {
             FolderScroll.VERTICAL -> {
                 binding.folderGrid.layoutManager = GridLayoutManager(context, columns)
@@ -190,11 +232,33 @@ class FolderPopup(private val context: Context) {
                     width = gridWidth
                     height = visibleRows * cellHeight
                 }
-                attachColumnPaging(binding.folderGrid, gridWidth, smooth = animate)
+                attachColumnPaging(binding.folderGrid, gridWidth, smooth = animate) { page, pages ->
+                    if (!closing && binding.folderCard.hasWindowFocus()) {
+                        val description = context.getString(R.string.page_desc, page + 1, pages)
+                        binding.folderCard.announceForAccessibility(description)
+                    }
+                }
             }
         }
+        // A screen reader says it as the card shows, and its page as that
+        // changes (#605). Set once its window has focus: set any sooner, the
+        // window was not yet the screen reader's, the card never appeared to
+        // it, and the window's own title ("Popup Window") was said instead.
+        // A card used before still has its last one. The pages are counted
+        // before the grid has laid out.
+        val perPage = (binding.folderGrid.layoutManager as? PagedGridLayoutManager)?.perPage ?: members.size
+        val pages = ceil(members.size / perPage.coerceAtLeast(1).toFloat()).toInt()
+        binding.folderCard.accessibilityPaneTitle = null
+        val nameOnFocus = object : ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if (!hasFocus) return
+                binding.folderCard.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                binding.folderCard.accessibilityPaneTitle = context.folderOpenedPaneTitle(title, pages)
+            }
+        }
+        binding.folderCard.viewTreeObserver.addOnWindowFocusChangeListener(nameOnFocus)
 
-        if (!shadow) binding.folderCard.elevation = 0f
+        if (!shadow || glass != null) binding.folderCard.elevation = 0f
 
         binding.folderGrid.adapter = adapter
         adapter.submit(members)
@@ -223,12 +287,7 @@ class FolderPopup(private val context: Context) {
             binding.folderEditButton.setOnClickListener { onMenu(it) }
         }
 
-        val popup = PopupWindow(
-            binding.root,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            true
-        ).apply {
+        val popup = FolderWindow(binding.root, announceClose = titleEditable).apply {
             setBackgroundDrawable(ColorDrawable(0))
             elevation = 16f
             isOutsideTouchable = true
@@ -248,6 +307,15 @@ class FolderPopup(private val context: Context) {
             }
         }
 
+        // Under the glass, in a window of its own (FolderBlur); null where
+        // there's no glass, no blur asked for, or the phone doesn't blur.
+        val cornerPx = context.dp((cornerRadiiDp?.min() ?: DEFAULT_WINDOW_RADIUS_DP.toFloat()).coerceAtLeast(0f))
+        val blurAsked = if (glass != null && WindowBlur.isSupported(context)) blurPercent else 0
+        val blur = if (blurAsked > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            FolderBlur(context, blurPercent, cornerPx)
+        } else {
+            null
+        }
         // The root always fills the window so the card can expand from the
         // icon underneath it; WINDOW mode just keeps the scrim transparent.
         if (immersive) binding.folderScrim.setBackgroundColor(IMMERSIVE_SCRIM)
@@ -266,7 +334,26 @@ class FolderPopup(private val context: Context) {
         // Out of the folder icon and back into it, set once the card is laid
         // out. Closed before that, there is nothing to see go.
         var reveal: FolderReveal? = null
-        var closing = false
+
+        // The blur onto the card as it is drawn now: its outline's box, through
+        // its scale and move, on screen. Out of its icon and back into it,
+        // the outline is the reveal's.
+        val outline = android.graphics.Outline()
+        val box = android.graphics.Rect()
+        val onScreen = android.graphics.RectF()
+        fun coverBlur() {
+            val card = binding.folderCard
+            if (blur == null || !card.isLaidOut) return
+            outline.setEmpty()
+            card.outlineProvider?.getOutline(card, outline)
+            if (!outline.getRect(box)) box.set(0, 0, card.width, card.height)
+            // Scale and move only, so the box maps to a box.
+            onScreen.set(box)
+            card.matrix.mapRect(onScreen)
+            val rootAt = IntArray(2).also(binding.root::getLocationOnScreen)
+            onScreen.offset(rootAt[0] + card.left.toFloat(), rootAt[1] + card.top.toFloat())
+            blur.cover(onScreen)
+        }
         fun collapse(): Animator {
             binding.root.animate().cancel()
             binding.folderCard.animate().cancel()
@@ -299,9 +386,13 @@ class FolderPopup(private val context: Context) {
             if (card.translationY == target) return
             if (animate) {
                 card.animate().translationY(target)
-                    .setDuration((LIFT_MS * speed).toLong()).setInterpolator(Motion.MOVE).start()
+                    .setDuration((LIFT_MS * speed).toLong()).setInterpolator(Motion.MOVE)
+                    .setUpdateListener { coverBlur() }
+                    // Once more at rest, so the blur fills the card again.
+                    .withEndAction { coverBlur() }.start()
             } else {
                 card.translationY = target
+                coverBlur()
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { root, insets ->
@@ -325,6 +416,8 @@ class FolderPopup(private val context: Context) {
 
         popup.setOnDismissListener {
             closing = true
+            // Gone before the card is far from where it opened.
+            blur?.fadeOut(if (animate) (FolderReveal.CLOSE_MS * speed * BLUR_OUT).toLong() else 0L)
             // Touches elsewhere still reach the window while it collapses,
             // as outside ones; they are no business of a closed card's.
             popup.setTouchInterceptor(null)
@@ -343,10 +436,12 @@ class FolderPopup(private val context: Context) {
         fun startExpand() {
             if (!animate) {
                 binding.root.alpha = 1f
+                coverBlur()
+                blur?.fadeIn(0L, 0L)
                 return
             }
-            val corner = (cornerRadiiDp?.min() ?: DEFAULT_CORNER_DP).coerceAtLeast(0f)
-            val opening = FolderReveal(binding.folderCard, anchor, context.dp(corner))
+            val opening = FolderReveal(binding.folderCard, anchor, cornerPx)
+            opening.onFrame = ::coverBlur
             reveal = opening
             opening.prepare()
             // With its first frame, as the menus do: a new window takes a few
@@ -355,15 +450,23 @@ class FolderPopup(private val context: Context) {
                 if (closing) return@doOnPreDraw
                 binding.root.animate().alpha(1f).setInterpolator(Motion.OUT)
                     .setDuration((SCRIM_MS * speed).toLong()).start()
-                opening.open((FolderReveal.OPEN_MS * speed).toLong(), ::clearKeyboard)
+                val openMs = (FolderReveal.OPEN_MS * speed).toLong()
+                opening.open(openMs) {
+                    coverBlur()
+                    clearKeyboard()
+                }
+                // As the card's contents come in: by then it is a card, not
+                // its icon's round tile.
+                blur?.fadeIn((openMs * BLUR_IN_FROM).toLong(), (openMs * BLUR_IN_FOR).toLong())
             }
         }
 
         binding.folderCard.doOnLayout { card ->
             if (!immersive) {
-                // The folder expands in place: the card sits centred
-                // over its own icon, clamped inside the screen with a small
-                // margin. Positioned via translation - a margin change here
+                // The card opens centred over its own icon, clamped inside
+                // the screen with a small margin. A folder in the dock opens
+                // above it instead, its card clear of the dock.
+                // Positioned via translation - a margin change here
                 // would need a second layout pass, and requestLayout from
                 // inside a layout listener is unreliable.
                 val anchorAt = IntArray(2).also(anchor::getLocationOnScreen)
@@ -377,17 +480,45 @@ class FolderPopup(private val context: Context) {
                 // Its bottom stays above the dock, when there is one.
                 val bottom = keepAboveScreenY?.let { y -> y - rootAt[1] - context.dp(DOCK_GAP_DP) }
                     ?.coerceAtMost(binding.root.height - margin) ?: (binding.root.height - margin)
-                val top = (anchorAt[1] - rootAt[1] + (anchor.height - card.height) / 2)
-                    .coerceIn(margin, (bottom - card.height).coerceAtLeast(margin))
+                val anchorTop = anchorAt[1] - rootAt[1]
+                val inDock = keepAboveScreenY != null && anchorAt[1] >= keepAboveScreenY
+                val top = (
+                    if (inDock) {
+                        anchorTop - context.dp(ICON_GAP_DP) - card.height
+                    } else {
+                        anchorTop + (anchor.height - card.height) / 2
+                    }
+                    ).coerceIn(margin, (bottom - card.height).coerceAtLeast(margin))
                 card.translationX = left.toFloat()
                 restingY = top.toFloat()
                 card.translationY = restingY
             }
             startExpand()
         }
+        // It follows the card when the card resizes (apps taken out) or the
+        // window moves (a full-screen card going under the bars).
+        binding.folderCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> coverBlur() }
+        if (blur != null) {
+            binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+
+                // However the card's window goes, the blur's goes with it.
+                override fun onViewDetachedFromWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    blur.dismiss()
+                }
+            })
+        }
 
         if (immersive) layOutInScreen(popup, binding.root)
-        popup.showAtLocation(anchor, Gravity.CENTER, 0, 0)
+        // The blur's window first, so the card's lies over it.
+        blur?.show()
+        try {
+            popup.showAtLocation(anchor, Gravity.CENTER, 0, 0)
+        } catch (e: WindowManager.BadTokenException) {
+            blur?.dismiss()
+            throw e
+        }
         if (immersive) layOutBehindBars(binding.root)
         return popup
     }
@@ -433,15 +564,31 @@ class FolderPopup(private val context: Context) {
     // centred a single column instead, so with an even column count the
     // tiles at both edges were cut in half after every swipe, and a fling
     // moved one column.
+    // onPage: the page come to rest, and how many there are.
     private fun attachColumnPaging(
         grid: androidx.recyclerview.widget.RecyclerView,
         pageWidth: Int,
-        smooth: Boolean
+        smooth: Boolean,
+        onPage: (page: Int, pages: Int) -> Unit
     ) {
         if (pageWidth <= 0) return
-        // With animations off a page lands at once.
-        fun scrollBy(rv: androidx.recyclerview.widget.RecyclerView, dx: Int) =
-            if (smooth) rv.smoothScrollBy(dx, 0) else rv.scrollBy(dx, 0)
+        val announcements = PageAnnouncements(initialPage = 0)
+        fun settled(offset: Int) {
+            val page = offset / pageWidth
+            val pages = (grid.computeHorizontalScrollRange() + pageWidth - 1) / pageWidth
+            if (announcements.select(page, pages) == PageAnnouncements.Change.TURN) onPage(page, pages)
+        }
+        fun snap(offset: Int, target: Int) {
+            if (offset == target) {
+                settled(offset)
+            } else if (smooth) {
+                grid.smoothScrollBy(target - offset, 0)
+            } else {
+                // An instant fling or snap need not send another idle callback.
+                grid.scrollBy(target - offset, 0)
+                if (grid.computeHorizontalScrollOffset() == target) settled(target)
+            }
+        }
         fun maxOffset(rv: androidx.recyclerview.widget.RecyclerView) =
             (rv.computeHorizontalScrollRange() - rv.computeHorizontalScrollExtent()).coerceAtLeast(0)
         grid.onFlingListener = object : androidx.recyclerview.widget.RecyclerView.OnFlingListener() {
@@ -449,7 +596,7 @@ class FolderPopup(private val context: Context) {
                 val offset = grid.computeHorizontalScrollOffset()
                 val page = offset / pageWidth
                 val target = (if (velocityX > 0) page + 1 else page) * pageWidth
-                scrollBy(grid, target.coerceIn(0, maxOffset(grid)) - offset)
+                snap(offset, target.coerceIn(0, maxOffset(grid)))
                 return true
             }
         }
@@ -459,7 +606,7 @@ class FolderPopup(private val context: Context) {
                 // A drag let go without a fling settles on the nearer page.
                 val offset = rv.computeHorizontalScrollOffset()
                 val target = (((offset + pageWidth / 2) / pageWidth) * pageWidth).coerceIn(0, maxOffset(rv))
-                if (target != offset) scrollBy(rv, target - offset)
+                snap(offset, target)
             }
         })
     }
@@ -477,6 +624,13 @@ class FolderPopup(private val context: Context) {
     }
 
     companion object {
+        // The window's corners while the style config sets none, as round as
+        // the Window corner radius slider goes; bg_folder's too.
+        const val DEFAULT_WINDOW_RADIUS_DP = 32
+        // Between a dock folder's card and its icon.
+        private const val ICON_GAP_DP = 8
+        // The glass rim, about the search bar's.
+        const val GLASS_EDGE_DP = 1.25f
         private const val HINT_ALPHA = 0x80
         private const val COUNT_ALPHA = 0xB3
 
@@ -551,8 +705,13 @@ class FolderPopup(private val context: Context) {
         // How far into the close the card starts to fade.
         private const val FADE_AFTER = 0.45f
 
-        // bg_folder's corners.
-        private const val DEFAULT_CORNER_DP = 24f
+        // The blur follows the card all the way, so it can come in with the
+        // card's contents, from 15% to 65% of the opening, and go over the
+        // first 60% of the close, before the card fades.
+        private const val BLUR_IN_FROM = 0.15f
+        private const val BLUR_IN_FOR = 0.5f
+        private const val BLUR_OUT = 0.6f
+
         private const val LIFT_MS = 200L
 
         // Room left between the card's title row and the keyboard's top.

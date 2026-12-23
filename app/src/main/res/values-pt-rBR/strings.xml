@@ -187,8 +187,7 @@
     <string name="drawer_tab_bar_hidden_note">Oculta — a gaveta mostra todos os apps</string>
     <string name="drawer_tab_bar_no_tabs">%1$s · adicione abas em Grupos da gaveta</string>
     <string name="drawer_frequent_row">Linha superior</string>
-    <string name="drawer_frequent_row_summary">Uma linha de apps acima da lista de apps</string>
-    <string name="drawer_sort_buttons">Botões de ordenação</string>
+        <string name="drawer_sort_buttons">Botões de ordenação</string>
     <string name="drawer_sort_buttons_summary">Mude a ordem na parte de cima da lista de apps</string>
     <string name="drawer_sort_apps_desc">Ordem dos apps: %1$s</string>
     <string name="drawer_remember_position">Lembrar posição</string>
@@ -307,6 +306,10 @@
     <string name="icon_glass_frosted">Fosco</string>
     <string name="icon_glass_clear">Transparente</string>
     <string name="icon_glass_smoked">Fumê</string>
+    <string name="glass_frost">Fosqueamento</string>
+    <string name="glass_tint">Cor da tonalidade</string>
+    <string name="folder_glass_blur">Desfoque do fundo</string>
+    <string name="folder_glass_blur_note">Desfoca o plano de fundo e os ícones atrás da janela</string>
     <string name="icon_swipe_indicator">Marcar ícones com ações de deslizar</string>
     <string name="badge_style">Estilo dos emblemas</string>
     <string name="badge_style_dots">Pontos</string>
@@ -387,14 +390,12 @@
     <string name="accent_green">Verde</string>
     <string name="accent_teal">Verde-azulado</string>
     <string name="accent_cyan">Ciano</string>
-    <string name="folder_desc">Pasta: %1$s</string>
     <string name="page_desc">Página %1$d de %2$d</string>
     <string name="auto_backups">Backups automáticos</string>
     <string name="no_auto_backups">Ainda não há backups automáticos</string>
     <string name="auto_backups_latest">Mais recente: %1$s</string>
     <string name="restore_backup_q">Restaurar este backup?</string>
     <string name="import_confirm_own">Sua tela inicial e todas as configurações serão substituídas pelas do backup. Antes disso, a configuração atual será salva em Backups automáticos.</string>
-    <string name="import_confirm_other">Sua tela inicial será substituída pelo layout do backup de outro launcher. As outras configurações serão mantidas. Antes disso, a configuração atual será salva em Backups automáticos.</string>
     <string name="restore">Restaurar</string>
     <string name="settings_section_backup">Backup</string>
     <string name="back">Voltar</string>
@@ -595,7 +596,6 @@
     <string name="section_feed_subtitle">A página antes da tela inicial e seus cartões</string>
     <string name="section_folders_subtitle">Janela, ícone e rótulos</string>
     <string name="section_icons_subtitle">Forma, pacotes, rótulos e emblemas</string>
-    <string name="section_style_subtitle">Tema, cores e superfícies</string>
     <string name="section_gestures_subtitle">Deslizar, tocar, pinçar e botão Início</string>
     <string name="section_backup_subtitle">Fazer backup, restaurar ou redefinir</string>
     <string name="advanced">Avançado</string>
@@ -620,6 +620,7 @@
     <string name="dock_pages">Páginas do dock</string>
     <string name="dock_bg_style">Fundo do dock</string>
     <string name="dock_bg_opacity">Opacidade do fundo</string>
+    <string name="dock_bg_blur">Desfoque do fundo</string>
     <string name="dock_bg_radius">Raio dos cantos do fundo</string>
     <string name="dock_labels">Rótulos dos ícones</string>
     <string name="dock_icon_scale">Tamanho dos ícones</string>
@@ -650,7 +651,6 @@
     <string name="page_indicator_color">Cor do indicador</string>
     <string name="infinite_scroll">Rolagem infinita</string>
     <string name="remove_empty_pages">Remover páginas vazias</string>
-    <string name="remove_empty_pages_summary">Uma página que ficou vazia é removida quando você sai dela</string>
     <string name="indicator_none">Nenhum</string>
     <string name="indicator_dots">Pontos</string>
     <string name="indicator_line">Linha</string>
@@ -674,8 +674,7 @@
     <string name="normalize_icon_size_summary">Reduz ícones grandes para seguir as diretrizes do Material Design</string>
     <string name="drawer_pull_to_search">Puxar para pesquisar</string>
     <string name="folder_prioritize_first">Destacar o primeiro ícone</string>
-    <string name="folder_prioritize_first_summary">No ícone da pasta, o primeiro app fica grande, e os outros, pequenos</string>
-    <string name="label_customize">Personalizar rótulos</string>
+        <string name="label_customize">Personalizar rótulos</string>
     <string name="folder_icon_scale">Tamanho dos ícones</string>
     <string name="effect_none">Nenhum</string>
     <string name="effect_simple">Simples</string>
@@ -729,7 +728,7 @@
     <string name="settings_group_customize">Personalização</string>
     <string name="style_group_theme">Tema</string>
     <string name="style_group_surfaces">Superfícies</string>
-    <string name="style_tab">Estilo</string>
+    <string name="style_tab">Estilos</string>
     <string name="color_palette">Paleta de cores</string>
     <string name="palette_system">Sistema</string>
     <string name="palette_wallpaper">Papel de parede</string>
@@ -859,6 +858,7 @@
     <string name="needs_badges">Requer Emblemas de notificação, em Ícones e rótulos</string>
     <string name="needs_two_line_labels">Os rótulos em uma linha estão ativados, em Tela inicial</string>
     <string name="needs_animations">As animações estão desativadas, em Tela inicial</string>
+    <string name="needs_phone_animations">As animações estão desativadas nas configurações do celular</string>
     <string name="infinite_scroll_summary">Deslize além da última página para voltar à primeira. Desativa os gestos de deslizar para a esquerda/direita</string>
     <string name="settings_search_no_matches">Nenhuma configuração encontrada para “%1$s”</string>
     <string name="settings_search_needs_on">Primeiro, ative “%1$s”</string>
@@ -1014,11 +1014,7 @@
     <string name="onboarding_import_lead">Está vindo de outro launcher?</string>
     <string name="onboarding_import_action"><u>Importe suas configurações</u></string>
     <string name="onboarding_privacy_link"><u>Política de privacidade</u></string>
-    <string name="onboarding_animations_title">Animações do launcher</string>
-    <string name="onboarding_animations_message">As animações do seu celular estão desativadas. As do Kilonova têm um controle próprio. Quer mantê-las ativadas? Você pode mudar isso depois nas Configurações.</string>
-    <string name="onboarding_animations_keep">Manter ativadas</string>
-    <string name="onboarding_animations_off">Desativar</string>
-    <string name="onboarding_previous">Voltar</string>
+                    <string name="onboarding_previous">Voltar</string>
     <string name="onboarding_skip">Pular</string>
     <string name="onboarding_look_title">Escolha um ponto de partida</string>
     <string name="onboarding_look_summary">Um toque muda o visual da tela inteira. Ajuste os detalhes nas próximas etapas.</string>
@@ -1034,6 +1030,7 @@
     <string name="onboarding_finish_summary">O vidro deixa o papel de parede aparecer.</string>
     <string name="onboarding_finish_original">Original</string>
     <string name="onboarding_finish_tinted">Tonalizado</string>
+    <string name="onboarding_finish_glass">Vidro</string>
     <string name="onboarding_density_title">Quanto cabe em uma página?</string>
     <string name="onboarding_density_summary">Menos ícones e maiores, ou mais ícones e menores.</string>
     <string name="onboarding_density_roomy">Espaçosa</string>
@@ -1062,17 +1059,15 @@
     <string name="reset_failed">Falha ao redefinir: %1$s</string>
     <string name="quick_start">Início rápido</string>
     <string name="quick_start_subtitle">Faça a configuração inicial de novo</string>
-    <string name="restart_supernova">Reiniciar o Kilonova</string>
-    <string name="restart_link">Reiniciar</string>
-    <string name="restart_supernova_subtitle">Fecha e abre o launcher novamente</string>
+        <string name="restart_link">Reiniciar</string>
+    <string name="restart_launcher_subtitle">Fecha e abre o launcher novamente</string>
     <string name="app_language">Idioma</string>
     <string name="app_language_system">Idioma do sistema</string>
     <string name="restart_launcher_q">Reiniciar o Kilonova?</string>
     <string name="restart_launcher_message">As configurações e a tela inicial serão fechadas e abertas novamente. Nada será perdido.</string>
     <string name="restart">Reiniciar</string>
     <string name="widgets_row">Widgets</string>
-    <string name="folder_badges">Emblemas nas pastas</string>
-    <string name="themed_icons">Ícones temáticos</string>
+        <string name="themed_icons">Ícones temáticos</string>
     <string name="icon_variant">Estilo do ícone</string>
     <string name="variant_default">Padrão</string>
     <string name="variant_themed">Temático</string>
@@ -1114,15 +1109,6 @@
         <item quantity="other">%d atividades</item>
     </plurals>
     <string name="launch_failed">Não foi possível abrir o item</string>
-    <string name="a11y_move_left">Mover para a esquerda</string>
-    <string name="a11y_move_right">Mover para a direita</string>
-    <string name="a11y_move_up">Mover para cima</string>
-    <string name="a11y_move_down">Mover para baixo</string>
-    <string name="a11y_move_previous_page">Mover para a página anterior</string>
-    <string name="a11y_move_next_page">Mover para a próxima página</string>
-    <string name="a11y_move_to_dock">Mover para o dock</string>
-    <string name="a11y_move_to_home">Mover para a tela inicial</string>
-    <string name="a11y_moved">Item movido</string>
     <string name="a11y_swatch_tone">%1$s, tom %2$d</string>
     <string name="a11y_expanded">Expandido</string>
     <string name="a11y_collapsed">Recolhido</string>

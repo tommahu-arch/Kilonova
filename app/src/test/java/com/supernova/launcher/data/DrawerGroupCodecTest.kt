@@ -193,4 +193,27 @@ class DrawerGroupCodecTest {
         assertTrue(group.encode().endsWith("|#0123456789ab"))
         assertFalse(DrawerGroup.decode(group.encode())!!.hideLabel)
     }
+
+    // Kilonova: store categories (field 13) next to upstream's hide (11) and manual order (12).
+    @Test
+    fun storeCategoriesHideAndManualOrderSurviveARoundTrip() {
+        val a = "0/com.a/com.a.Main"
+        val b = "0/com.b/com.b.Main"
+        val group = DrawerGroup(
+            "Games", setOf(a, b), type = DrawerGroupType.FOLDER, id = "#0123456789ab",
+            storeCats = setOf("play:GAME"), hideLabel = true, memberOrder = listOf(b, a)
+        )
+        assertEquals(group, DrawerGroup.decode(group.encode()))
+        val onlyStores = group.copy(hideLabel = false, memberOrder = emptyList())
+        assertEquals(onlyStores, DrawerGroup.decode(onlyStores.encode()))
+    }
+
+    @Test
+    fun decodesTheLayoutOf0014WithStoreCategoriesInField11() {
+        val raw = "Games|0/com.a/com.a.Main|0|FOLDER|||||||#0123456789ab|play:GAME|hide"
+        val group = DrawerGroup.decode(raw)!!
+        assertEquals(setOf("play:GAME"), group.storeCats)
+        assertTrue(group.hideLabel)
+        assertTrue(group.memberOrder.isEmpty())
+    }
 }

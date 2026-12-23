@@ -116,7 +116,7 @@ class AppCatalog(
             }
         }.let { apps -> LabelOrder.sorted(OwnSettings.addedTo(apps, OwnSettings.app(context, ownSerial))) { it.label } }
         activityInfoByKey = infoCache
-        return apps
+        return pm.withUpdateTimes(apps)
     }
 
     // Per-app overrides pushed from the model; cache keys stay pure identity
@@ -403,7 +403,7 @@ class AppCatalog(
         }
 
         // ORIGINAL is the app's own icon, glass and all left off.
-        val glass = if (variant == "ORIGINAL" || artPack != null) IconGlass.OFF else iconRenderer.glass
+        val glass = if (variant == "ORIGINAL" || artPack != null) null else iconRenderer.glass
         return runLogged("render icon") {
             when {
                 gallery != null -> pickedPicture(gallery.bitmap, effectiveShape)
@@ -486,7 +486,7 @@ class AppCatalog(
         dominantColors.clear()
     }
 
-    fun applyIconGlass(value: IconGlass) = synchronized(renderLock) {
+    fun applyIconGlass(value: PaneGlass?) = synchronized(renderLock) {
         if (iconRenderer.glass == value) return
         iconRenderer.glass = value
         iconCache.evictAll()
@@ -628,7 +628,7 @@ class AppCatalog(
         return listedShortcuts.icon(shortcut, shapeFor(edit), customShapeSpec)
     }
 
-    // Packages that can be the home app: Supernova, One UI Home and
+    // Packages that can be the home app: Super Launcher, One UI Home and
     // the rest. Settings' FallbackHome (the direct-boot placeholder) also
     // answers HOME, but at a negative priority, so it isn't counted.
     fun homePackages(): Set<String> = runCatching {
@@ -734,7 +734,7 @@ class AppCatalog(
     // Art picked for a folder, under the icons' glass when that is on.
     fun renderFolderPicture(picture: android.graphics.Bitmap): Drawable? = synchronized(renderLock) {
         runLogged("render shortcut picture") {
-            if (iconRenderer.glass == IconGlass.OFF) {
+            if (iconRenderer.glass == null) {
                 pickedPicture(picture, iconShape)
             } else {
                 iconRenderer.renderFolderArt(picture.toDrawable(context.resources), iconShape, customShapeSpec)
@@ -743,7 +743,7 @@ class AppCatalog(
     }
 
     fun renderFolderPack(packPackage: String, drawableName: String): Drawable? = synchronized(renderLock) {
-        if (iconRenderer.glass == IconGlass.OFF || AppIconSource.isAppIcon(packPackage)) {
+        if (iconRenderer.glass == null || AppIconSource.isAppIcon(packPackage)) {
             return renderPackDrawable(packPackage, drawableName)
         }
         val source = packDrawable(packPackage, drawableName) ?: return null
@@ -768,7 +768,7 @@ class AppCatalog(
     // One with a clear background goes through the shape pipeline like a pack's art.
     private fun pickedPicture(picture: android.graphics.Bitmap, shape: IconShape): Drawable =
         iconRenderer.renderPicture(picture, shape, customShapeSpec) ?: iconRenderer.render(
-            picture.toDrawable(context.resources), null, shape, customShapeSpec, IconGlass.OFF
+            picture.toDrawable(context.resources), null, shape, customShapeSpec, null
         )
 
     // A home item's app shortcut from its stored picture, in its app's icon
@@ -984,4 +984,13 @@ class AppCatalog(
         // The size charged for a cached icon that reports none of its own.
         private const val FALLBACK_ICON_PX = 192
     }
+}
+
+// Each app with its package's last update, read in one call: LauncherActivityInfo
+// has only the install time. Read in the launcher's own profile, so an app only
+// in the work profile or the private space keeps its install time.
+private fun android.content.pm.PackageManager.withUpdateTimes(apps: List<LaunchableApp>): List<LaunchableApp> {
+    val updated = runCatching { getInstalledPackages(0).associate { it.packageName to it.lastUpdateTime } }
+        .getOrDefault(emptyMap())
+    return apps.map { it.copy(updateTime = maxOf(it.installTime, updated[it.packageName] ?: 0L)) }
 }

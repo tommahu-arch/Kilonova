@@ -1,0 +1,9 @@
+Upstream Supernova 0.3.4 to 0.3.7 merged in.
+
+- Screen reader support: page and folder announcements, Move item, actions on icons
+- Settings and Styles tabs in the header; swipe between them
+- Drawer search bar morphs into the drawer; apps animate open from their icon
+- Manual icon order inside drawer folders; drag contacts from search to home
+- Icon menu: any notification can be swiped away and is replaced by the next
+- Folder badges count each app once; backups bring over more settings
+- Full-screen blur flash on closing glass folders fixed

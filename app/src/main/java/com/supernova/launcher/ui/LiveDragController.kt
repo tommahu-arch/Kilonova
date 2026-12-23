@@ -228,7 +228,7 @@ class LiveDragController(
                 if (adapter.realPage(pager.currentItem) != page) {
                     pager.setCurrentItem(adapter.centerPosition(page - 1), false)
                 }
-                pager.setCurrentItem(adapter.centerPosition(page), true)
+                pager.setCurrentItem(adapter.centerPosition(page), Animations.scrollPages(viewModel.state.value.prefs))
             }
         }
     }
@@ -261,6 +261,11 @@ class LiveDragController(
     // must still run inside the touch stream), dismissing the menu. A finger
     // lift instead upgrades the menu to a normal modal popup (makeModal).
     var activeItemPopup: SupernovaPopupMenu? = null
+    // The windows (null: the activity's) with a finger on them now, as
+    // routeGesture saw the presses and lifts. A menu opened in one with none
+    // came from an accessibility service's long-press, which no lift or move
+    // will ever follow (arm).
+    private val fingersIn = HashSet<android.widget.PopupWindow?>()
     private var pendingDrag: Pair<View, DragPayload>? = null
     // A long-press on a locked layout that would have picked the item up: the
     // first move off it says why nothing follows the finger. NaN when none.
@@ -348,6 +353,11 @@ class LiveDragController(
     // the window their finger went down in, and only its events move them
     // on. True when the event was taken.
     fun routeGesture(ev: MotionEvent, window: android.widget.PopupWindow?): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> fingersIn.add(window)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingersIn.remove(window)
+            else -> Unit
+        }
         // A second finger in another window (split touch) while one window's
         // item is held or dragged: that window's gesture keeps its press point.
         val otherWindowsGesture = (pendingDrag != null && pendingDragWindow !== window) ||
@@ -616,7 +626,7 @@ class LiveDragController(
     private fun releaseDragWindow() {
         val window = dragWindow ?: return
         dragWindow = null
-        window.dismiss()
+        window.dismissForAction()
     }
 
     // Whether a gesture in this window is the engine's: an item armed in it,
@@ -642,6 +652,13 @@ class LiveDragController(
         menu: (() -> SupernovaPopupMenu)?
     ) {
         pendingWindowDrag = null
+        // An accessibility service's Long press (TalkBack's actions, Switch
+        // Access, Voice Access): no finger is down, so nothing can be
+        // dragged, and the menu is an ordinary one from the start (#604).
+        // Only a menu's own window misses presses here (ownsGestureIn), and
+        // its shortcuts arm with no menu.
+        val serviceLongPress = menu != null && window !in fingersIn &&
+            context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isEnabled == true
         activeItemPopup = menu?.invoke()
         // Ancestors (workspace pager, drawer list, the drawer sheet's own
         // drag-to-close) must not steal the held gesture for a scroll: before
@@ -651,9 +668,9 @@ class LiveDragController(
         // A locked desktop long-press is menu-only, so nothing can be moved
         // by accident.
         val locked = desktopLocked || lockedByDock(payload)
-        if (locked || !draggable) {
+        if (locked || !draggable || serviceLongPress) {
             activeItemPopup?.makeModal()
-            if (locked && draggable) {
+            if (locked && draggable && !serviceLongPress) {
                 lockedProbeX = pressRawX
                 lockedProbeY = pressRawY
             }
