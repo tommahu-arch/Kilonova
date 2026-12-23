@@ -28,8 +28,8 @@ android {
         applicationId = "com.kilonova.launcher"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1014
-        versionName = "0.0.14"
+        versionCode = 1015
+        versionName = "0.0.15"
         // For app/src/androidTest (SmokeTest): read its warning before
         // running it on a phone in use.
         testInstrumentationRunner = "com.supernova.launcher.LauncherTestRunner"
