@@ -5,7 +5,6 @@
     <attr name="lookSurface" format="color" />
     <attr name="lookDrawer" format="color" />
     <attr name="lookRaised" format="color" />
-    <attr name="lookNav" format="color" />
     <attr name="lookBand" format="color" />
     <!-- The accent as text on a raised surface: set by each accent overlay. -->
     <attr name="colorAccentOnRaised" format="color" />
@@ -16,4 +15,8 @@
             <enum name="outline" value="1" />
         </attr>
     </declare-styleable>
+
+    <!-- Set on a dialog theme whose window asks Android for no dim
+         because the activity draws it instead (ui/DialogDims). -->
+    <attr name="drawnDialogDim" format="boolean" />
 </resources>

@@ -22,7 +22,7 @@ import java.io.File
 // Backup export and import through the system file picker, for every screen
 // that offers them (Settings, the first-run wizard). A field of the activity,
 // so both pickers are registered before it starts.
-// An import takes Supernova's own backup or another launcher's backup file,
+// An import takes Super Launcher's own backup or another launcher's backup file,
 // told apart by what is inside.
 //
 // Export and a confirmed restore finish across recreation. Preview belongs to
@@ -31,6 +31,9 @@ import java.io.File
 class BackupTransfer(
     private val activity: ComponentActivity,
     private val viewModel: () -> LauncherViewModel,
+    // Once a backup has been restored, seen through like the restore itself:
+    // what has to land with it even if the screen goes.
+    private val onRestored: suspend () -> Unit = {},
     // After a backup has been restored, with the activity still alive.
     private val onImported: () -> Unit = {}
 ) {
@@ -119,7 +122,7 @@ class BackupTransfer(
 
     // The file is read before anything changes, so an unreadable one fails
     // here; a readable one is confirmed, since it replaces the layout (and,
-    // for Supernova's own, every setting).
+    // for Super Launcher's own, every setting).
     private fun import(uri: Uri) = preview {
         viewModel().readBackupFile(uri) to displayName(uri)
     }
@@ -146,7 +149,7 @@ class BackupTransfer(
             val (picked, name, summary) = preview.getOrNull() ?: return@launch
             if (activity.isFinishing || activity.isDestroyed) return@launch
             val effect = activity.getString(
-                if (picked is PickedBackup.Own) R.string.import_confirm_own else R.string.import_confirm_other
+                if (picked is PickedBackup.Own) R.string.import_confirm_own else R.string.import_confirm_other_look
             )
             val message = listOfNotNull(name, effect, summary).joinToString("\n\n")
             MaterialAlertDialogBuilder(activity)
@@ -169,7 +172,7 @@ class BackupTransfer(
         activity.lifecycleScope.launch {
             val outcome = withContext(NonCancellable) {
                 runCatching {
-                    viewModel().importPicked(picked)
+                    viewModel().importPicked(picked).also { onRestored() }
                 }
             }
             outcome.onSuccess { result ->

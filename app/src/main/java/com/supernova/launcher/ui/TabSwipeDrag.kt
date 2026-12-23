@@ -10,7 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
 import kotlin.math.sign
 
-// A sideways swipe on the drawer list moves to the neighbouring tab the way
+// A sideways swipe on a list moves to the neighbouring tab the way
 // the classic launcher's tab pages do (#278): the list follows the finger,
 // and the lift changes tab past 40% of the width or on a fling over
 // 500dp/s, unless the fling heads back the other way from a third of the
@@ -59,11 +59,11 @@ internal class TabSwipeDrag(
 
         // While the gesture is more sideways than down, the drawer's sheet
         // doesn't start to follow the list.
-        fun holdSheet(hold: Boolean)
+        fun holdSheet(hold: Boolean) = Unit
 
         // The gesture is sideways after all: a sheet it had started down
         // goes back up.
-        fun putSheetBack()
+        fun putSheetBack() = Unit
     }
 
     private val config = ViewConfiguration.get(list.context)
@@ -86,7 +86,14 @@ internal class TabSwipeDrag(
             host.holdSheet(value)
         }
     private var tracker: VelocityTracker? = null
-    private var settle: ValueAnimator? = null
+    // The list on its way to a landing or back in place, while it is. A
+    // press meanwhile (#542) finds the list most of a width over, so it
+    // lands on the neighbour beside it, which only shows, or off the list
+    // altogether, and a quick second swipe did nothing: the caller ends this
+    // before the press finds its view. A landing lands, a spring back is
+    // back in place, and the press reaches the list as the next swipe.
+    var settle: ValueAnimator? = null
+        private set
 
     override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
         when (e.actionMasked) {

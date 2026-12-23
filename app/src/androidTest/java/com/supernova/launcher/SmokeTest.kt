@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 // every setting and the widget bindings go with it. Install both APKs and
 // run them in place instead:
 //
-//   ./gradlew :app:installDebug :app:installDebugAndroidTest
+//   ./gradlew :app:installOfflineDebug :app:installOfflineDebugAndroidTest
 //   adb shell am instrument -w \
 //       com.kilonova.launcher.test/com.supernova.launcher.LauncherTestRunner
 @RunWith(AndroidJUnit4::class)
@@ -85,7 +85,7 @@ class SmokeTest {
         context.startActivity(
             Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        assertTrue("Settings didn't open", shows("settingsCoordinator"))
+        assertTrue("Settings didn't open", shows("settingsTabs"))
         device.pressBack()
     }
 

@@ -211,6 +211,9 @@ data class LauncherPrefs(
     val desktopPaddingH: Int = 0,
     val desktopPaddingV: Int = 12,
     val desktopLocked: Boolean = false,
+    // Unlocked from edit mode's padlock or the "locked" message, the layout
+    // locks again after the next app launch or screen off (#539).
+    val desktopAutoRelock: Boolean = true,
     val dockEnabled: Boolean = true,
     // Dock rank space is page * dockCount + slot; extra pages swipe in place.
     val dockPages: Int = 1,
@@ -218,6 +221,10 @@ data class LauncherPrefs(
     val dockBgOpacity: Float = 0.3f,
     // The dock background's corner radius, in dp.
     val dockBgRadius: Int = 14,
+    // How strongly the wallpaper blurs behind the dock background, 0-100;
+    // 0 is off, the default. Only offered on a One UI model that blurs
+    // behind views (SamsungBlur).
+    val dockBgBlur: Int = 0,
     // Dock background runs flush to the window's bottom edge (no side or
     // bottom margins, square bottom corners), meeting the transparent nav
     // bar the way a draw-behind-navigation option reads. The window
@@ -273,9 +280,9 @@ data class LauncherPrefs(
     val drawerFrequentRow: Boolean = true,
     // Keep the scroll position across close/reopen instead of resetting to top.
     val drawerRememberPosition: Boolean = false,
-    // Hide the drawer when an app is launched from it; false keeps it open
-    // behind the launched app, which is the default.
-    val drawerAutoClose: Boolean = false,
+    // Hide the drawer when an app is launched from it, which is the default;
+    // false keeps it open behind the launched app.
+    val drawerAutoClose: Boolean = true,
     // FOLDER-type groups render before apps in the drawer grid; false merges
     // them into the list alphabetically.
     val drawerFoldersFirst: Boolean = true,
@@ -354,8 +361,16 @@ data class LauncherPrefs(
     // On by default. The shadow falls outside the icon, which keeps
     // its size (ShadowedIconDrawable).
     val iconShadow: Boolean = true,
-    // IconGlass name (OFF/FROSTED/CLEAR/SMOKED): icon backgrounds as glass.
+    // Icon backgrounds as glass: OFF, or CLEAR for glass as iconGlassFrost
+    // and iconGlassTint set it. FROSTED and SMOKED are the styles from before
+    // those two, read as their Frost and Tint until one changes
+    // (GlassPrefs.icons).
     val iconGlass: IconGlass = IconGlass.OFF,
+    // How frosted the icons' glass is, 0 (clear) to 100 (frosted).
+    val iconGlassFrost: Int = 0,
+    // The colour over the icons' glass as ARGB hex, its opacity in it;
+    // "" = none.
+    val iconGlassTint: String = "",
     // A short bar under any icon that has a swipe action bound. An icon swipe
     // is invisible without it, so it stays on by default; it only ever draws
     // on icons that actually carry one.
@@ -368,7 +383,7 @@ data class LauncherPrefs(
     // Synthesize a monochrome layer for apps that ship none (D8). On, so
     // Themed icons alone themes every app.
     val themedIconsAutogen: Boolean = true,
-    // Screen-lock mechanism: ACCESSIBILITY (default) or DEVICE_ADMIN.
+    // Screen-lock mechanism: ACCESSIBILITY (default), DEVICE_ADMIN or ROOT.
     val lockMethod: LockMethod = LockMethod.ACCESSIBILITY,
     val badgeColor: String = "",
     val badgePosition: BadgePosition = BadgePosition.TOP_RIGHT,
@@ -400,6 +415,19 @@ data class LauncherPrefs(
     // Drop shadow under the folder card. Off flattens it onto the wallpaper,
     // which is what a translucent folder surface usually wants.
     val folderShadow: Boolean = true,
+    // The open folder's window as glass in place of its colour and shadow:
+    // OFF, or CLEAR for glass as folderGlassFrost and folderGlassTint set it.
+    // FROSTED and SMOKED are the styles it had before those two, read as
+    // their Frost and Tint until one changes (GlassPrefs.folder).
+    val folderGlass: IconGlass = IconGlass.OFF,
+    // How frosted the window's glass is, 0 (clear) to 100 (frosted).
+    val folderGlassFrost: Int = 0,
+    // The colour over the window's glass as ARGB hex, its opacity in it;
+    // "" = none.
+    val folderGlassTint: String = "",
+    // How much the window's glass blurs what lies behind it, in percent,
+    // where the phone blurs (FolderBlur); 0 = none.
+    val folderGlassBlur: Int = 0,
     // VERTICAL scrolls the folder grid; HORIZONTAL, the default, pages it
     // (FolderScroll).
     val folderScroll: FolderScroll = FolderScroll.HORIZONTAL,
@@ -660,7 +688,9 @@ data class DrawerGroup(
     val storeCats: Set<String> = emptySet(),
     // A folder's Hide label, as a placed folder has (LauncherItem.hideLabel).
     // Never set on a tab.
-    val hideLabel: Boolean = false
+    val hideLabel: Boolean = false,
+    // Keys in manual order after a drag. Unranked members follow in drawer order.
+    val memberOrder: List<String> = emptyList()
 ) {
     // As LauncherItem.shownLabel.
     val shownLabel: String get() = if (hideLabel) "" else name
@@ -691,8 +721,10 @@ data class DrawerGroup(
     // name, "raw" and photo after it; none of them can hold a "|". An id
     // other than the name comes next; an entry without one has its name as
     // its id, so groups stored before ids keep the identity tabs hold them by.
-    // "hide" comes last for a folder whose label is hidden, always after an id
-    // (and after the store categories, if any).
+    // "hide" follows the id (blank when the label shows). An optional manual
+    // order uses the same keys as membership, dropping removed members on any
+    // group edit. Kilonova's store categories come last (field 13); 0.0.6 to
+    // 0.0.14 wrote them in field 11 with "hide" after, which decode still reads.
     fun encode(): String {
         val base = "$name|${members.joinToString(",")}|$order|${type.name}|${if (smart) SMART_MARKER else ""}"
         val keep = when (keepInMain) {
@@ -702,13 +734,12 @@ data class DrawerGroup(
         }
         val raw = if (iconRaw) RAW_MARKER else ""
         val icon = "${iconPack.orEmpty()}|${iconName.orEmpty()}|$raw|${iconBase64.orEmpty()}"
+        val manual = memberOrder.filter { it in members }.joinToString(",")
         val stores = storeCats.sorted().joinToString(",") { StoreCategories.escape(it) }
+        val hide = if (hideLabel) HIDE_MARKER else ""
         return when {
-            // Store categories come after the id, which is then written in full;
-            // "hide" follows them (Kilonova's order, upstream has it right
-            // after the id, which decode also accepts).
-            stores.isNotEmpty() && hideLabel -> "$base|$keep|$icon|$id|$stores|$HIDE_MARKER"
-            stores.isNotEmpty() -> "$base|$keep|$icon|$id|$stores"
+            stores.isNotEmpty() -> "$base|$keep|$icon|$id|$hide|$manual|$stores"
+            manual.isNotEmpty() -> "$base|$keep|$icon|$id|$hide|$manual"
             hideLabel -> "$base|$keep|$icon|$id|$HIDE_MARKER"
             // An id other than the name follows the segments before it.
             id != name -> "$base|$keep|$icon|$id"
@@ -728,8 +759,10 @@ data class DrawerGroup(
         private const val ICON_RAW_FIELD = 8
         private const val ICON_PHOTO_FIELD = 9
         private const val ID_FIELD = 10
+        private const val HIDE_LABEL_FIELD = 11
+        private const val MEMBER_ORDER_FIELD = 12
+        private const val STORE_FIELD = 13
         private const val RAW_MARKER = "raw"
-        private const val STORE_FIELD = 11
         private const val HIDE_MARKER = "hide"
         private const val ID_PREFIX = "#"
 
@@ -766,6 +799,14 @@ data class DrawerGroup(
             }
             // Version 0.0.6 kept the store categories in the id's field.
             val legacy = legacyStoreField(parts)
+            // 0.0.6 to 0.0.14 put the store categories in field 11 and "hide"
+            // after them; from now on field 11 is "hide" or blank.
+            val f11 = parts.getOrNull(HIDE_LABEL_FIELD).orEmpty()
+            val oldLayout = f11.isNotEmpty() && f11 != HIDE_MARKER
+            val stores = if (oldLayout) f11 else parts.getOrNull(STORE_FIELD).orEmpty()
+            val hide = if (oldLayout) parts.getOrNull(HIDE_LABEL_FIELD + 1) == HIDE_MARKER else f11 == HIDE_MARKER
+            val order2 = if (oldLayout) emptyList() else parts.getOrNull(MEMBER_ORDER_FIELD)?.split(',')
+                ?.filter { it in members }?.distinct().orEmpty()
             return DrawerGroup(
                 name, members, order, type, smart, keepInMain,
                 iconPack = parts.getOrNull(ICON_PACK_FIELD)?.ifEmpty { null },
@@ -773,9 +814,10 @@ data class DrawerGroup(
                 iconBase64 = parts.getOrNull(ICON_PHOTO_FIELD)?.ifEmpty { null },
                 iconRaw = parts.getOrNull(ICON_RAW_FIELD) == RAW_MARKER,
                 id = if (legacy != null) name else parts.getOrNull(ID_FIELD)?.takeIf { it.isNotBlank() } ?: name,
-                storeCats = (legacy.orEmpty() + "," + parts.getOrNull(STORE_FIELD).orEmpty()).split(',')
+                storeCats = (legacy.orEmpty() + "," + stores).split(',')
                     .filter { it.isNotBlank() && it != HIDE_MARKER }.map { StoreCategories.unescape(it) }.toSet(),
-                hideLabel = parts.drop(STORE_FIELD).contains(HIDE_MARKER)
+                hideLabel = hide,
+                memberOrder = order2
             )
         }
     }
@@ -797,6 +839,9 @@ data class LaunchableApp(
     val label: String,
     val userSerial: Long = 0L,
     val installTime: Long = 0L,
+    // When the package was last installed or updated (equal to installTime
+    // for one never updated): search's New/Updated tab.
+    val updateTime: Long = 0L,
     // Resolved from the app's override so list surfaces can honor it.
     val hideLabel: Boolean = false,
     // In the private space: drawer and search only, never the home screen.

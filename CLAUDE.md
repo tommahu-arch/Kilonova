@@ -25,9 +25,12 @@ Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.20, JVM target 17.
 
 ## Build and test (Arch Linux)
 - JDK 17, Android SDK at `~/android/sdk` (platform 37.0). `local.properties` points at it.
-- Build: `./gradlew assembleDebug` -> `app/build/outputs/apk/debug/app-debug.apk`
-- Unit tests: `./gradlew testDebugUnitTest` (single: `--tests '*DockInsertTest*'`)
-- Install: `adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk`. Without `--user 0` adb installs
+- Since the upstream 0.3.7 merge the app has two flavors, `offline` and `online` (same application id). Kilonova uses
+  `offline`; INTERNET is in the main manifest, so both behave alike. Tasks carry the flavor:
+  Build: `./gradlew assembleOfflineDebug` -> `app/build/outputs/apk/offline/debug/app-offline-debug.apk`
+  (release: `assembleOfflineRelease`, `.../offline/release/app-offline-release.apk`; check the paths after the build).
+- Unit tests: `./gradlew testOfflineDebugUnitTest` (single: `--tests '*DockInsertTest*'`)
+- Install: `adb install -r --user 0 app/build/outputs/apk/offline/debug/app-offline-debug.apk`. Without `--user 0` adb installs
   for every user, including One UI's Dual Messenger profile (user 95), which adds two extra profile icons
   (Kilonova and Kilonova Settings). Remove a stray copy with `adb shell pm uninstall --user 95 <package>`.
 - Always build and run the unit tests before saying a change is done. Never claim a UI change works on the

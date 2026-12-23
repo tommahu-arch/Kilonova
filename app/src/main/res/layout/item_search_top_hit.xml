@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Top hit: the best app match as a card - big icon, name, an app
-     info gear - and, under a hairline, the app's shortcuts as pills. -->
+     info gear - and, under a hairline, the app's shortcuts as pills.
+     The whole card is the app's tap target and ripples to its corners;
+     the gear and the pills take their own taps. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:clipChildren="false"
     android:clipToPadding="false"
@@ -11,7 +13,7 @@
     android:background="@drawable/bg_search_top_hit"
     android:orientation="vertical"
     android:paddingHorizontal="@dimen/space_md"
-    android:paddingTop="@dimen/space_ms"
+    android:paddingTop="@dimen/space_md"
     android:paddingBottom="@dimen/space_ms">
 
     <LinearLayout
@@ -20,7 +22,6 @@
         android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 

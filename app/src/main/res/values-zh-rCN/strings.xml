@@ -169,8 +169,7 @@
     <string name="drawer_tab_bar_hidden_note">隐藏，抽屉中显示所有应用</string>
     <string name="drawer_tab_bar_no_tabs">%1$s · 可在“抽屉分组”中添加标签页</string>
     <string name="drawer_frequent_row">顶部应用行</string>
-    <string name="drawer_frequent_row_summary">在应用列表上方显示一行应用</string>
-    <string name="drawer_sort_buttons">排序按钮</string>
+        <string name="drawer_sort_buttons">排序按钮</string>
     <string name="drawer_sort_buttons_summary">在应用列表顶部更改排序方式</string>
     <string name="drawer_sort_apps_desc">应用排序方式：%1$s</string>
     <string name="drawer_remember_position">记住位置</string>
@@ -283,6 +282,10 @@
     <string name="icon_glass_frosted">磨砂</string>
     <string name="icon_glass_clear">透明</string>
     <string name="icon_glass_smoked">烟灰</string>
+    <string name="glass_frost">磨砂程度</string>
+    <string name="glass_tint">着色颜色</string>
+    <string name="folder_glass_blur">背景模糊</string>
+    <string name="folder_glass_blur_note">模糊窗口后面的壁纸和图标</string>
     <string name="icon_swipe_indicator">标记带滑动操作的图标</string>
     <string name="badge_style">角标样式</string>
     <string name="badge_style_dots">圆点</string>
@@ -363,14 +366,12 @@
     <string name="accent_green">绿色</string>
     <string name="accent_teal">蓝绿色</string>
     <string name="accent_cyan">青色</string>
-    <string name="folder_desc">文件夹：%1$s</string>
     <string name="page_desc">第 %1$d 页，共 %2$d 页</string>
     <string name="auto_backups">自动备份</string>
     <string name="no_auto_backups">还没有自动备份</string>
     <string name="auto_backups_latest">最近一次：%1$s</string>
     <string name="restore_backup_q">要恢复此备份吗？</string>
     <string name="import_confirm_own">你的主屏幕和所有设置都将替换为备份中的内容。你当前的配置会先保存到“自动备份”中。</string>
-    <string name="import_confirm_other">你的主屏幕将替换为其他启动器备份中的布局。你的其他设置保持不变。你当前的配置会先保存到“自动备份”中。</string>
     <string name="restore">恢复</string>
     <string name="settings_section_backup">备份</string>
     <string name="back">返回</string>
@@ -561,7 +562,6 @@
     <string name="section_feed_subtitle">主屏幕前面的页面及其卡片</string>
     <string name="section_folders_subtitle">窗口、图标和名称</string>
     <string name="section_icons_subtitle">形状、图标包、名称和角标</string>
-    <string name="section_style_subtitle">主题、颜色和界面元素</string>
     <string name="section_gestures_subtitle">滑动、点按、捏合和主屏幕按钮</string>
     <string name="section_backup_subtitle">备份、恢复或重置</string>
     <string name="advanced">高级</string>
@@ -586,6 +586,7 @@
     <string name="dock_pages">Dock 栏页数</string>
     <string name="dock_bg_style">Dock 栏背景</string>
     <string name="dock_bg_opacity">背景不透明度</string>
+    <string name="dock_bg_blur">背景模糊</string>
     <string name="dock_bg_radius">背景圆角半径</string>
     <string name="dock_labels">图标名称</string>
     <string name="dock_icon_scale">图标大小</string>
@@ -616,7 +617,6 @@
     <string name="page_indicator_color">指示器颜色</string>
     <string name="infinite_scroll">循环滑动</string>
     <string name="remove_empty_pages">移除空白页面</string>
-    <string name="remove_empty_pages_summary">离开没有任何内容的页面时，自动移除该页面</string>
     <string name="indicator_none">无</string>
     <string name="indicator_dots">圆点</string>
     <string name="indicator_line">线条</string>
@@ -640,8 +640,7 @@
     <string name="normalize_icon_size_summary">缩小偏大的图标，使其符合 Material 规范</string>
     <string name="drawer_pull_to_search">在列表末尾上拉以搜索</string>
     <string name="folder_prioritize_first">突出第一个图标</string>
-    <string name="folder_prioritize_first_summary">在文件夹图标中，第一个应用显示得较大，其余较小</string>
-    <string name="label_customize">自定义名称样式</string>
+        <string name="label_customize">自定义名称样式</string>
     <string name="folder_icon_scale">图标大小</string>
     <string name="effect_none">无</string>
     <string name="effect_simple">简单</string>
@@ -695,8 +694,7 @@
     <string name="settings_group_customize">个性化</string>
     <string name="style_group_theme">主题</string>
     <string name="style_group_surfaces">界面元素</string>
-    <string name="style_tab">样式</string>
-    <string name="color_palette">调色板</string>
+        <string name="color_palette">调色板</string>
     <string name="palette_system">系统</string>
     <string name="palette_wallpaper">壁纸</string>
     <string name="palette_custom">自定义</string>
@@ -823,6 +821,7 @@
     <string name="needs_badges">需要在“图标与名称”中开启“通知角标”</string>
     <string name="needs_two_line_labels">“主屏幕”中已开启“名称单行显示”</string>
     <string name="needs_animations">“主屏幕”中已停用动画</string>
+    <string name="needs_phone_animations">手机设置中已关闭动画</string>
     <string name="infinite_scroll_summary">滑过最后一页即可回到第一页；左滑/右滑手势会停用</string>
     <string name="settings_search_no_matches">没有与“%1$s”匹配的设置</string>
     <string name="settings_search_needs_on">需要开启“%1$s”</string>
@@ -976,11 +975,7 @@
     <string name="onboarding_import_lead">之前使用其他启动器？</string>
     <string name="onboarding_import_action"><u>导入你的设置</u></string>
     <string name="onboarding_privacy_link"><u>隐私政策</u></string>
-    <string name="onboarding_animations_title">启动器动画</string>
-    <string name="onboarding_animations_message">你的手机已关闭动画。Kilonova 的动画有单独的开关。要保持开启吗？你以后可以在“设置”中更改。</string>
-    <string name="onboarding_animations_keep">保持开启</string>
-    <string name="onboarding_animations_off">关闭</string>
-    <string name="onboarding_previous">上一步</string>
+                    <string name="onboarding_previous">上一步</string>
     <string name="onboarding_skip">跳过</string>
     <string name="onboarding_look_title">选择起始外观</string>
     <string name="onboarding_look_summary">点按一下即可改变整个屏幕的风格，接下来还可以细调。</string>
@@ -996,6 +991,7 @@
     <string name="onboarding_finish_summary">玻璃质感会透出你的壁纸。</string>
     <string name="onboarding_finish_original">原色</string>
     <string name="onboarding_finish_tinted">着色</string>
+    <string name="onboarding_finish_glass">玻璃</string>
     <string name="onboarding_density_title">每页放多少图标？</string>
     <string name="onboarding_density_summary">图标少而大，或多而小。</string>
     <string name="onboarding_density_roomy">宽松</string>
@@ -1024,17 +1020,15 @@
     <string name="reset_failed">恢复默认设置失败：%1$s</string>
     <string name="quick_start">快速上手</string>
     <string name="quick_start_subtitle">重新运行首次使用时的设置流程</string>
-    <string name="restart_supernova">重启 Kilonova</string>
-    <string name="restart_link">重启</string>
-    <string name="restart_supernova_subtitle">关闭并重新打开启动器</string>
+        <string name="restart_link">重启</string>
+    <string name="restart_launcher_subtitle">关闭并重新打开启动器</string>
     <string name="app_language">语言</string>
     <string name="app_language_system">系统默认</string>
     <string name="restart_launcher_q">要重启 Kilonova 吗？</string>
     <string name="restart_launcher_message">设置和主屏幕会关闭并重新打开。不会丢失任何内容。</string>
     <string name="restart">重启</string>
     <string name="widgets_row">微件</string>
-    <string name="folder_badges">文件夹显示角标</string>
-    <string name="themed_icons">主题图标</string>
+        <string name="themed_icons">主题图标</string>
     <string name="icon_variant">图标样式</string>
     <string name="variant_default">默认</string>
     <string name="variant_themed">主题</string>
@@ -1070,15 +1064,6 @@
         <item quantity="other">%d 个活动</item>
     </plurals>
     <string name="launch_failed">无法打开此项</string>
-    <string name="a11y_move_left">左移</string>
-    <string name="a11y_move_right">右移</string>
-    <string name="a11y_move_up">上移</string>
-    <string name="a11y_move_down">下移</string>
-    <string name="a11y_move_previous_page">移到上一页</string>
-    <string name="a11y_move_next_page">移到下一页</string>
-    <string name="a11y_move_to_dock">移到 Dock 栏</string>
-    <string name="a11y_move_to_home">移到主屏幕</string>
-    <string name="a11y_moved">已移动</string>
     <string name="a11y_swatch_tone">%1$s，色调 %2$d</string>
     <string name="a11y_expanded">已展开</string>
     <string name="a11y_collapsed">已收起</string>
