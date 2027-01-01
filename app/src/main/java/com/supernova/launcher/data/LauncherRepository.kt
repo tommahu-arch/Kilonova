@@ -416,6 +416,40 @@ class LauncherRepository(private val context: Context) {
         }
     }
 
+    // A drop on a dock page with no room, once the user has agreed to where
+    // the overflow goes (DockOverflow).
+    suspend fun insertIntoFullDock(
+        item: LauncherItem,
+        members: List<LauncherItem>,
+        rank: Int,
+        count: Int,
+        pages: Int
+    ) {
+        val current = decode(context.supernovaStore.data.first()[StoreKeys.model]) ?: return
+        val moving = current.items.firstOrNull { it.id == item.id } ?: item
+        val plan = DockOverflow.plan(current, moving, rank, count, pages) ?: return
+        mutate(with = PrefWrite(Pref.dockPages, plan.pages)) { model ->
+            DockOverflow.apply(model, model.items.firstOrNull { it.id == item.id } ?: item, members, plan)
+        }
+    }
+
+    // A drawer folder's items, as addFolderToDock makes them.
+    fun newDockFolder(group: DrawerGroup, contents: List<FolderCopy>): Pair<LauncherItem, List<LauncherItem>> {
+        val folder = group.withIconOn(
+            LauncherItem(
+                id = id(), itemType = ItemType.FOLDER, container = ContainerType.DOCK, label = group.name,
+                hideLabel = group.hideLabel
+            )
+        )
+        return folder to FolderFromDrawer.items(folder.id, contents, ::id)
+    }
+
+    suspend fun removeDockPage(page: Int, count: Int, pages: Int, numbers: Map<Int, Int>) {
+        val current = decode(context.supernovaStore.data.first()[StoreKeys.model]) ?: return
+        if (pages <= 1 || !DockOverflow.isEmptyPage(current, page, count)) return
+        mutate(with = PrefWrite(Pref.dockPages, pages - 1)) { DockOverflow.removed(it, page, count, numbers) }
+    }
+
     // A drop on the middle of a dock icon: into the folder there, or a new
     // folder of the two. An item from the drawer comes in new.
     suspend fun mergeIntoDock(item: LauncherItem, rank: Int) {
@@ -1396,6 +1430,8 @@ class LauncherRepository(private val context: Context) {
     // with the layout or, when the layout doesn't change, not at all.
     private suspend fun mutate(
         groups: ((List<DrawerGroup>) -> List<DrawerGroup>)? = null,
+        // A setting saved in the same write as the layout.
+        with: PrefWrite<*>? = null,
         block: (LauncherModel) -> LauncherModel
     ) {
         withContext(Dispatchers.Default) {
@@ -1404,9 +1440,10 @@ class LauncherRepository(private val context: Context) {
                 // empty stand-in would replace it for good.
                 val current = decode(context.supernovaStore.data.first()[StoreKeys.model]) ?: return@withLock
                 val next = AppItemEdits.stampNew(current, LargeIcons.withSmallIconsOffDesktop(block(current)))
-                if (next == current) return@withLock
+                if (next == current && with == null) return@withLock
                 context.supernovaStore.edit { prefs ->
                     prefs[StoreKeys.model] = json.encodeToString(next)
+                    with?.into(prefs)
                     if (groups != null) LauncherPreferences.editDrawerGroups(prefs, groups)
                 }
             }
@@ -1689,16 +1726,15 @@ class LauncherRepository(private val context: Context) {
         // The dock with `rank` freed for a dropped item by sliding its
         // neighbours along (DockInsert.plan), or null when that page has no
         // free slot or dockCount is 0. movingId: the dropped item, if docked.
-        // Dock widgets stay where they are; a dropped widget makes its own
-        // room (DockWidgets.place).
+        // A dock widget in the way is pushed whole; a dropped widget makes its
+        // own room (DockWidgets.place).
         internal fun withDockGap(current: LauncherModel, movingId: String?, rank: Int, dockCount: Int): LauncherModel? {
             if (dockCount <= 0) return null
             if (current.items.any { it.id == movingId && it.itemType == ItemType.WIDGET }) return null
-            val (widgets, icons) = current.items.filter { it.container == ContainerType.DOCK }
-                .partition { it.itemType == ItemType.WIDGET }
-            val covered = widgets.flatMapTo(mutableSetOf()) { it.rank until it.rank + it.spanX }
-            val moves = DockInsert.plan(icons.associate { it.id to it.rank }, movingId, rank, dockCount, covered)
-                ?: return null
+            val docked = current.items.filter { it.container == ContainerType.DOCK }
+            val moves = DockInsert.plan(
+                docked.associate { it.id to it.rank }, movingId, rank, dockCount, docked.associate { it.id to it.spanX }
+            ) ?: return null
             if (moves.isEmpty()) return current
             return current.copy(items = current.items.map { moves[it.id]?.let { r -> it.copy(rank = r) } ?: it })
         }

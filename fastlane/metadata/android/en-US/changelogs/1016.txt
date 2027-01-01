@@ -1,2 +1,8 @@
-- Merged Super Launcher 0.4.0: widgets in the dock, side dock on landscape phones, custom accent colour, app shortcuts Show/Hide/Minimised, editable search providers, more languages and fixes.
-- Dock insert-and-shift works around dock widgets and in the side dock.
+Upstream Super Launcher 0.4.0 merged in: widgets in the dock, a side dock in landscape, custom accent colour, shortcut modes, custom search providers, new languages.
+
+Dock:
+- Dropping on a full page asks to move an icon to another page or create one; nothing is sent home
+- Drag to the edge of the dock to change page
+- Icons push widgets along when there is room
+- Long-press an empty page to remove it
+- Fixed the side dock showing no icons after rotation

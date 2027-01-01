@@ -759,6 +759,14 @@
 
     <string name="dock_enabled">Show dock</string>
     <string name="dock_pages">Dock pages</string>
+    <string name="remove_dock_page">Remove dock page</string>
+    <string name="dock_page_full">This dock page is full</string>
+    <string name="dock_full_create">Create a new dock page?</string>
+    <string name="dock_full_move_last">Move the last icon to another dock page?</string>
+    <string name="dock_full_move_widget">Put the widget on another dock page?</string>
+    <string name="dock_full_create_button">Create</string>
+    <string name="dock_full_move_button">Move</string>
+    <string name="dock_full">Dock is full</string>
     <string name="dock_bg_style">Dock background</string>
     <string name="dock_bg_opacity">Background opacity</string>
     <string name="dock_bg_blur">Background blur</string>

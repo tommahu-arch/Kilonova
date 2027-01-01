@@ -998,6 +998,19 @@ class LauncherViewModel(
         repository.moveItemToDock(itemId, rank, state.value.prefs.dockCount)
     }
 
+    fun insertIntoFullDock(item: LauncherItem, members: List<LauncherItem>, rank: Int) = persist {
+        val prefs = state.value.prefs
+        repository.insertIntoFullDock(item, members, rank, prefs.dockCount, prefs.dockPages)
+    }
+
+    fun newDockFolder(group: DrawerGroup, apps: List<LaunchableApp>): Pair<LauncherItem, List<LauncherItem>> =
+        repository.newDockFolder(group, folderCopy(group, apps))
+
+    fun removeDockPage(page: Int, numbers: Map<Int, Int>) = persist {
+        val prefs = state.value.prefs
+        repository.removeDockPage(page, prefs.dockCount, prefs.dockPages, numbers)
+    }
+
     fun mergeIntoDock(item: LauncherItem, rank: Int) = persist { repository.mergeIntoDock(item, rank) }
 
     fun moveIntoFolder(itemId: String, folderId: String) = persist { repository.moveItemIntoFolder(itemId, folderId) }

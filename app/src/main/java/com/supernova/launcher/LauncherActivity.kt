@@ -959,6 +959,9 @@ class LauncherActivity :
         dockIconLimitPx = 0
         appliedDockChrome = null
         renderedDock = null
+        // Kilonova: a slide left over from a page turn is measured in the old
+        // width; reapplied, it pushes the slots out of the dock.
+        dockSlide.cancel()
         appliedSystemChrome = null
         appliedBarIcons = null
         widgets.clearReportedSizes()
@@ -2710,6 +2713,7 @@ class LauncherActivity :
         val rankBase = dockPage * prefs.dockCount
         val side = sideDock(prefs)
         val slotMinHeight = arrangeDock(prefs, side)
+        val removable = shownDockPageRemovable(state)
         repeat(prefs.dockCount) { slotIndex ->
             val rank = rankBase + slotIndex
             val slot = FrameLayout(this).apply {
@@ -2726,6 +2730,7 @@ class LauncherActivity :
                 isClickable = true
                 // The drag layer turns "the slot under the finger" into a rank.
                 setTag(R.id.tag_dock_rank, rank)
+                if (removable) offerDockPageRemoval(this)
             }
 
             dockByRank[rank]?.let { item ->
@@ -5786,6 +5791,11 @@ class LauncherActivity :
             dockMergeItem(payload, preview = false)?.let { viewModel.mergeIntoDock(it, rank) }
             return true
         }
+        if (dockHasNoRoom(payload, rank)) {
+            // Refused for now: it flies back, and goes in on a yes.
+            offerDockOverflow(payload, rank)
+            return false
+        }
         when (payload) {
             is DragPayload.ExistingItem -> {
                 // A folder's app on a docked folder, its own included, can't
@@ -5804,16 +5814,6 @@ class LauncherActivity :
                     return false
                 }
                 val page = workspaceAdapter.realPage(binding.workspacePager.currentItem)
-                // A new item onto an occupied slot sends that icon to the
-                // home screen, which needs a free cell somewhere.
-                val model = viewModel.state.value.model
-                if (DockWidgets.covers(model, rank)) return false
-                val occupied = model.items.any { it.container == ContainerType.DOCK && it.rank == rank } &&
-                    LauncherRepository.withDockGap(model, null, rank, viewModel.state.value.prefs.dockCount) == null
-                if (occupied && (0 until model.pageCount).none { viewModel.firstFreeWorkspaceCell(it) != null }) {
-                    Toast.makeText(this, R.string.no_room_anywhere, Toast.LENGTH_SHORT).show()
-                    return false
-                }
                 when (payload) {
                     is DragPayload.DrawerApp -> viewModel.addAppToDock(payload.app, rank, page)
                     is DragPayload.DrawerShortcut -> {
@@ -5829,12 +5829,158 @@ class LauncherActivity :
                 val widget = LauncherItem(
                     id = "", itemType = ItemType.WIDGET, spanX = payload.spanX, spanY = payload.spanY
                 )
-                if (DockWidgets.place(state.model, widget, rank, state.prefs.dockCount) == null) return false
                 widgets.bind(payload.info, WidgetController.Target.Dock(rank, payload.spanX))
             }
             is DragPayload.NewShortcut -> return false
         }
         return true
+    }
+
+    override val shownDockPage: Int get() = dockPage
+
+    override fun stepDockPage(toRight: Boolean): Boolean {
+        val prefs = viewModel.state.value.prefs
+        val next = com.supernova.launcher.ui.DockPages.step(
+            dockPage, prefs.dockPages, toRight = toRight, wrap = prefs.dockInfiniteScroll
+        )
+        if (next == dockPage) return false
+        returnToDockPage(next)
+        return true
+    }
+
+    override fun returnToDockPage(page: Int) {
+        dockSlide.cancel()
+        dockPage = page
+        renderDock(viewModel.state.value, force = true)
+    }
+
+    override fun keepDockPage() {
+        if (viewModel.state.value.prefs.dockRememberPosition) viewModel.persistDockPage(dockPage)
+    }
+
+    // Whether the dock page has no room to shift for this drop.
+    private fun dockHasNoRoom(payload: DragPayload, rank: Int): Boolean {
+        val model = viewModel.state.value.model
+        val count = viewModel.state.value.prefs.dockCount
+        val moving = (payload as? DragPayload.ExistingItem)?.let { p -> model.items.firstOrNull { it.id == p.itemId } }
+        val widget = when {
+            payload is DragPayload.NewWidget -> dockWidgetStub(payload)
+            moving?.itemType == ItemType.WIDGET -> moving
+            else -> null
+        }
+        return when {
+            payload is DragPayload.NewShortcut -> false
+            widget != null -> DockWidgets.place(model, widget, rank, count) == null
+            else -> LauncherRepository.withDockGap(model, moving?.id, rank, count) == null
+        }
+    }
+
+    private fun dockWidgetStub(payload: DragPayload.NewWidget) =
+        LauncherItem(id = "", itemType = ItemType.WIDGET, spanX = payload.spanX, spanY = payload.spanY)
+
+    // Asks before anything leaves the page: to another dock page with room,
+    // else to a new one. Cancel leaves everything as it was.
+    private fun offerDockOverflow(payload: DragPayload, rank: Int) {
+        val moving = dockCandidate(payload)
+        val state = viewModel.state.value
+        val isWidget = moving?.itemType == ItemType.WIDGET
+        // A widget too tall for the dock is just refused.
+        val tooTall = isWidget && moving != null && DockWidgets.width(moving) !in 1..state.prefs.dockCount
+        if (moving == null || tooTall) return
+        val plan = com.supernova.launcher.data.DockOverflow.plan(
+            state.model, moving, rank, state.prefs.dockCount, state.prefs.dockPages
+        )
+        if (plan == null) {
+            Toast.makeText(this, R.string.dock_full, Toast.LENGTH_SHORT).show()
+        } else {
+            askDockOverflow(payload, rank, plan.pages > state.prefs.dockPages, isWidget)
+        }
+    }
+
+    // What the drop would put in the dock, only for planning; null for nothing.
+    private fun dockCandidate(payload: DragPayload): LauncherItem? = when (payload) {
+        is DragPayload.NewWidget -> dockWidgetStub(payload)
+        is DragPayload.DrawerFolder -> LauncherItem(id = "", itemType = ItemType.FOLDER)
+            .takeIf { viewModel.drawerFolderHasContent(payload.group) }
+        else -> dockMergeItem(payload, preview = true)
+    }
+
+    private fun askDockOverflow(payload: DragPayload, rank: Int, create: Boolean, isWidget: Boolean) {
+        val question = when {
+            create -> R.string.dock_full_create
+            isWidget -> R.string.dock_full_move_widget
+            else -> R.string.dock_full_move_last
+        }
+        val yes = if (create) R.string.dock_full_create_button else R.string.dock_full_move_button
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dock_page_full)
+            .setMessage(question)
+            .setPositiveButton(yes) { _, _ -> insertIntoFullDock(payload, rank) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun insertIntoFullDock(payload: DragPayload, rank: Int) {
+        if (desktopLocked || viewModel.state.value.prefs.dockLocked) return
+        when (payload) {
+            is DragPayload.NewWidget -> bindDockWidgetElsewhere(payload, rank)
+            is DragPayload.DrawerFolder -> {
+                val (folder, members) = viewModel.newDockFolder(payload.group, payload.apps)
+                viewModel.insertIntoFullDock(folder, members, rank)
+            }
+            else -> dockMergeItem(payload, preview = false)?.let {
+                viewModel.insertIntoFullDock(it, emptyList(), rank)
+            }
+        }
+    }
+
+    // A widget from the add sheet isn't placed yet: add the page it needs,
+    // wait for the setting to arrive, then bind it there.
+    private fun bindDockWidgetElsewhere(payload: DragPayload.NewWidget, rank: Int) {
+        val state = viewModel.state.value
+        val plan = com.supernova.launcher.data.DockOverflow.plan(
+            state.model, dockWidgetStub(payload), rank, state.prefs.dockCount, state.prefs.dockPages
+        ) ?: return
+        lifecycleScope.launch {
+            if (plan.pages > state.prefs.dockPages) {
+                viewModel.set(com.supernova.launcher.data.Pref.dockPages, plan.pages)
+                viewModel.state.first { it.prefs.dockPages == plan.pages }
+            }
+            widgets.bind(payload.info, WidgetController.Target.Dock(plan.rank, payload.spanX))
+        }
+    }
+
+    private fun shownDockPageRemovable(state: LauncherUiState): Boolean {
+        val prefs = state.prefs
+        val editable = prefs.dockPages > 1 && !prefs.dockLocked && !prefs.desktopLocked
+        return editable && com.supernova.launcher.data.DockOverflow.isEmptyPage(state.model, dockPage, prefs.dockCount)
+    }
+
+    private fun offerDockPageRemoval(slot: View) = slot.setOnLongClickListener {
+        showEmptyDockPageMenu(it)
+        true
+    }
+
+    // Long press on an empty dock page.
+    private fun showEmptyDockPageMenu(anchor: View) {
+        val menu = newItemPopup()
+        drag.activeItemPopup = menu
+        menu.addRow(getString(R.string.remove_dock_page), R.drawable.ic_menu_remove) { removeShownDockPage() }
+        menu.show(anchor, menuTouchX)
+        menu.makeModal()
+    }
+
+    private fun removeShownDockPage() {
+        val prefs = viewModel.state.value.prefs
+        val pages = prefs.dockPages
+        if (pages <= 1) return
+        val position = com.supernova.launcher.ui.DockPages::position
+        val numbers = com.supernova.launcher.data.DockOverflow.renumbered(dockPage, pages, position)
+        // Show the page that takes its place on screen.
+        val place = position(dockPage, pages).coerceAtMost(pages - 2)
+        viewModel.removeDockPage(dockPage, numbers)
+        dockPage = com.supernova.launcher.ui.DockPages.pageAt(place, pages - 1)
+        if (prefs.dockRememberPosition) viewModel.persistDockPage(dockPage)
     }
 
     override fun state(): LauncherUiState = viewModel.state.value
