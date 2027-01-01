@@ -17,6 +17,7 @@ import com.supernova.launcher.data.DrawerGroup
 import com.supernova.launcher.data.DrawerGroupType
 import com.supernova.launcher.data.LaunchableApp
 import com.supernova.launcher.data.LauncherPrefs
+import com.supernova.launcher.search.LetterTileDrawable
 import com.supernova.launcher.search.SearchResult
 import com.supernova.launcher.ui.AppDrawerAdapter
 import com.supernova.launcher.ui.SearchResultsAdapter
@@ -37,6 +38,31 @@ class DrawerTileMeasurementTest {
         onContactCall = {}, onContactMessage = {}, onChip = { _, _ -> }, onWeb = {},
         onCopyCalculation = {}, onFrequentApp = { _, _ -> }, onFolder = {}, onAppInfo = {}
     )
+
+    @Test
+    fun immersiveGridRecyclesLinesIncludingTheFolderAppBoundary() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_Supernova)
+            val parent = RecyclerView(context)
+            val search = SearchResultsAdapter(context.appGraph.catalog, callbacks).apply { columns = 4 }
+            val apps = List(740) { LaunchableApp(context.packageName, LauncherActivity::class.java.name, "App $it") }
+            val folders = List(5) { SearchResult.Folder(null, "$it", "Folder $it", null) }
+            search.submitZeroState(LauncherPrefs(), emptyList(), emptyList(), apps, folders)
+            // Divider, 186 full lines, then one final tile.
+            assertEquals(188, search.itemCount)
+            assertEquals(search.itemCount, (0 until search.itemCount).map(search::getItemId).distinct().size)
+            val holder = search.createViewHolder(parent, search.getItemViewType(1))
+            fun labels(position: Int): List<String> {
+                search.onBindViewHolder(holder, position)
+                val grid = holder.itemView as ViewGroup
+                return List(grid.childCount) { grid.getChildAt(it).findViewById<android.widget.TextView>(R.id.appLabel).text.toString() }
+            }
+            assertEquals(listOf("Folder 4", "App 0", "App 1", "App 2"), labels(2))
+            assertEquals(listOf("App 739"), labels(187))
+            assertEquals(List(4) { "Folder $it" }, labels(1))
+        }
+    }
 
     @Test
     fun appCardAndShortcutPillsInvertOnRebindAndKeepTheDividerBorder() {
@@ -80,6 +106,41 @@ class DrawerTileMeasurementTest {
             checkColors(Configuration.UI_MODE_NIGHT_NO, Color.WHITE)
             submit(emptyList())
             checkColors(Configuration.UI_MODE_NIGHT_YES, Color.BLACK, hasShortcut = false)
+        }
+    }
+
+    @Test
+    fun floatingResultsShareTheGridEdgeAndOnlySeparateContactGroups() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_Supernova)
+            val parent = RecyclerView(context).apply { layoutManager = GridLayoutManager(context, 1) }
+            val search = SearchResultsAdapter(context.appGraph.catalog, callbacks).apply { floatingWindow = true }
+            val app = LaunchableApp(context.packageName, LauncherActivity::class.java.name, "Maps")
+            val shortcut = SearchResult.Shortcut(app.packageName, "id", "Marketing", 0L, null)
+            val contact = SearchResult.Contact(1, "key", "Maya", LetterTileDrawable('M'), "123")
+            val results = listOf(SearchResult.App(app), shortcut, contact, contact.copy(contactId = 2))
+            search.submitResults(results, "ma", null, LauncherPrefs())
+            fun row(index: Int): View {
+                val holder = search.createViewHolder(parent, search.getItemViewType(index))
+                search.bindViewHolder(holder, index)
+                return holder.itemView.apply {
+                    measure(View.MeasureSpec.makeMeasureSpec(context.dp(350), View.MeasureSpec.EXACTLY), 0)
+                    layout(0, 0, measuredWidth, measuredHeight)
+                }
+            }
+            val icon = row(0).findViewById<View>(R.id.appIcon)
+            val left = (icon.parent as View).left + icon.left
+            val first = row(2)
+            val next = row(3)
+            assertEquals(left, row(1).findViewById<View>(R.id.resultIcon).left)
+            assertEquals(left, first.findViewById<View>(R.id.resultIcon).left)
+            assertEquals(left, row(4).paddingLeft)
+            assertTrue((first.layoutParams as RecyclerView.LayoutParams).topMargin > 0)
+            assertEquals(0, (next.layoutParams as RecyclerView.LayoutParams).topMargin)
+            search.floatingWindow = false
+            search.submitResults(results, "ma", null, LauncherPrefs())
+            assertEquals(context.resources.getDimensionPixelSize(R.dimen.space_ml), row(2).paddingStart)
         }
     }
 
@@ -139,7 +200,9 @@ class DrawerTileMeasurementTest {
             search.drawerIconTop = null
             val normal = row(0).findViewById<View>(R.id.appIcon)
             assertEquals(context.dp(12), (normal.parent as View).top + normal.top)
-            val providers = row(search.itemCount - 1) as android.view.ViewGroup
+            val rows = row(search.itemCount - 1) as android.view.ViewGroup
+            // SearchMarksView groups providers into rows. Measure the buttons in the first row.
+            val providers = rows.getChildAt(0) as android.view.ViewGroup
             val first = providers.getChildAt(0)
             val last = providers.getChildAt(providers.childCount - 1)
             assertEquals(action.width, first.width - first.paddingLeft - first.paddingRight)

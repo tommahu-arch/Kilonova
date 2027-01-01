@@ -27,7 +27,8 @@ internal object BackupLayouts {
 
     // Tables that mark an archive as a layout this can read, and those of
     // the app drawer's tabs and folders.
-    val TABLES = setOf(FavoritesLayout.TABLE) + SplitLayout.TABLES + DrawerGroupTables.TABLES
+    val TABLES = setOf(FavoritesLayout.TABLE, DrawerEdits.APPS, DrawerEdits.ICONS) +
+        SplitLayout.TABLES + DrawerGroupTables.TABLES
 
     // Null when the archive holds no layout table this knows.
     fun layout(contents: BackupContents): ForeignLayout? {
@@ -96,6 +97,9 @@ private object FavoritesLayout {
             items,
             grid(contents),
             literalPages = paged,
+            homePage = contents.prefs["desktop_default_page"]?.toIntOrNull() ?: 0,
+            homePrefs = HomePrefs(contents.prefs),
+            drawerEdits = DrawerEdits.read(contents),
             unread = placed.size - items.size,
             folderLook = FolderLookPrefs.read(contents.prefs),
             folderWindow = FolderWindowPrefs.read(contents.prefs),
@@ -122,20 +126,6 @@ private object FavoritesLayout {
             else -> null
         }
 
-    // Named intents are "label$intent" with a space and profile serial
-    // after the intent for another user. A class name can itself contain $.
-    private fun swipe(raw: String?): ForeignSwipe? {
-        val text = raw?.trim()?.takeIf { "#Intent;" in it } ?: return null
-        val named = '$' in text.substringBefore("#Intent;")
-        val label = if (named) text.substringBefore('$').ifBlank { null } else null
-        val value = if (named) text.substringAfter('$') else text
-        val serial = value.substringAfterLast(' ', "").toLongOrNull()
-        val uri = if (serial == null) value else value.substringBeforeLast(' ')
-        return IntentText.parse(uri)?.takeIf { uri.endsWith(";end") }?.let { intent ->
-            ForeignSwipe(intent, label, BackupLayouts.userSerial(serial ?: intent.extras["profile"]?.toLongOrNull()))
-        }
-    }
-
     private fun place(row: Row): ForeignPlace? {
         val container = row.long("container")
         return when {
@@ -153,7 +143,8 @@ private object FavoritesLayout {
         val kind = KINDS[row.int("itemType")]
         val flags = row.long(FLAGS)
         val place = place(row)
-        val intent = IntentText.parse(row.text("intent"))
+        val raw = row.text("intent")
+        val intent = if (kind == ForeignKind.INTENT) IntentText.shortcut(raw) else IntentText.parse(raw)
         val screen = row.int("screen") ?: 0
         val slotOnly = place == ForeignPlace.DOCK && !paged
         return if (id == null || kind == null || place == null) {
@@ -174,8 +165,8 @@ private object FavoritesLayout {
                 ownTitle = flags?.hasFlag(OWN_TITLE),
                 widgetPadded = flags?.hasFlag(NO_WIDGET_PADDING)?.not().takeIf { kind == ForeignKind.WIDGET },
                 swipeToOpen = flags?.hasFlag(SWIPE_TO_OPEN) == true,
-                swipeUp = swipe(row.text("flingUpIntent")),
-                swipeDown = swipe(row.text("flingDownIntent")),
+                swipeUp = ForeignSwipe.parse(row.text("flingUpIntent")),
+                swipeDown = ForeignSwipe.parse(row.text("flingDownIntent")),
                 intent = intent,
                 shortcutId = intent?.extras?.get(SHORTCUT_ID),
                 widgetProvider = row.text("appWidgetProvider"),
@@ -201,7 +192,8 @@ private object FavoritesLayout {
             cols = desktop?.second ?: stated?.first ?: prefs["pref_workspaceColumns"]?.toIntOrNull(),
             rows = desktop?.first ?: stated?.second ?: prefs["pref_workspaceRows"]?.toIntOrNull(),
             dockSlots = dockSlots(prefs, state),
-            pageCount = prefs["workspace_screen_count"]?.toIntOrNull(),
+            pageCount = prefs["desktop_page_count"]?.toIntOrNull()?.takeIf { it > 0 }
+                ?: prefs["workspace_screen_count"]?.toIntOrNull(),
             drawerCols = drawer?.second ?: settings["drawer_columns"],
             drawerRows = drawer?.first,
             drawerColsLand = drawerLand?.second,
@@ -330,7 +322,7 @@ private class SplitLayout(contents: BackupContents) {
 
     private fun launchable(id: Long, spot: ForeignItem): ForeignItem? {
         val action = actions[id]
-        val intent = IntentText.parse(action?.text("intentUri"))
+        val intent = IntentText.shortcut(action?.text("intentUri"))
         val shortcutId = action?.text("deepShortcutId")?.takeIf { it.isNotBlank() }
         val kind = when {
             action == null -> null

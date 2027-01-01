@@ -12,7 +12,15 @@ object DockInsert {
     // old trade). occupied: every dock item's id and rank, all pages.
     // movingId: the dropped item when it is already in the dock - its own slot
     // counts as free, since it is leaving it. count: slots per dock page.
-    fun plan(occupied: Map<String, Int>, movingId: String?, rank: Int, count: Int): Map<String, Int>? {
+    // fixed: ranks a dock widget covers; nothing is dropped on them, and no
+    // icon slides into or past them.
+    fun plan(
+        occupied: Map<String, Int>,
+        movingId: String?,
+        rank: Int,
+        count: Int,
+        fixed: Set<Int> = emptySet()
+    ): Map<String, Int>? {
         if (count <= 0 || rank < 0) return null
         val base = rank / count * count
         val slots = arrayOfNulls<String>(count)
@@ -20,12 +28,19 @@ object DockInsert {
             if (id != movingId && r in base until base + count) slots[r - base] = id
         }
         val at = rank - base
+        if (rank in fixed) return null
         if (slots[at] == null) return emptyMap()
 
         var left = -1
-        for (i in at - 1 downTo 0) if (slots[i] == null) { left = i; break }
+        for (i in at - 1 downTo 0) {
+            if (base + i in fixed) break
+            if (slots[i] == null) { left = i; break }
+        }
         var right = -1
-        for (i in at + 1 until count) if (slots[i] == null) { right = i; break }
+        for (i in at + 1 until count) {
+            if (base + i in fixed) break
+            if (slots[i] == null) { right = i; break }
+        }
         if (left < 0 && right < 0) return null
 
         val from = movingId?.let { occupied[it] }?.takeIf { it in base until base + count }?.minus(base)

@@ -25,6 +25,12 @@ internal class UnreadableBackupException(@param:StringRes val reason: Int) : Exc
 
 internal object BackupFiles {
 
+    fun write(context: Context, uri: Uri, payload: String) {
+        // Some providers overwrite from the start without truncating in "w" mode.
+        val stream = checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) { "can't open the file" }
+        stream.bufferedWriter().use { it.write(payload) }
+    }
+
     fun read(context: Context, uri: Uri): PickedBackup {
         // The picker's own provider can refuse a file it listed (one outside
         // the folders it may read): said plainly, with what gets around it.
@@ -97,12 +103,40 @@ internal object BackupFiles {
             val names = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
                 generateSequence { if (cursor.moveToNext()) cursor.getString(0) else null }.toList()
             }
-            names.filter { it.lowercase() in BackupLayouts.TABLES }.associate { name ->
-                val quoted = name.replace("\"", "\"\"")
-                name.lowercase() to db.rawQuery("SELECT * FROM \"$quoted\" LIMIT $ROW_LIMIT", null).use(::rows)
+            names.map { it.lowercase() }.filter { it in BackupLayouts.TABLES }.associateWith { table ->
+                val quoted = table.replace("\"", "\"\"")
+                val columns = when (table) {
+                    DrawerEdits.APPS, DrawerEdits.ICONS -> drawerColumns(db, table)
+                    else -> "*"
+                }
+                db.rawQuery("SELECT $columns FROM \"$quoted\" LIMIT $ROW_LIMIT", null).use(::rows)
             }
         }
     }.getOrDefault(emptyMap())
+
+    // Skip ordinary app icon caches. Bound both saved layers before they
+    // reach CursorWindow so one oversized image cannot lose the layout.
+    private fun drawerColumns(db: SQLiteDatabase, table: String): String {
+        val columns = db.rawQuery("SELECT * FROM $table LIMIT 0", null).use { cursor ->
+            cursor.columnNames.map { it.lowercase() }.toSet()
+        }
+        val selected = columns.intersect(DRAWER_FIELDS).toMutableList()
+        val conditions = buildList {
+            if (table == DrawerEdits.APPS) {
+                val source = if ("customiconsource" in columns) "customIconSource != ''" else "0"
+                val flag = if ("flags" in columns) "(flags & 1) != 0" else "0"
+                add("($source OR $flag)")
+            }
+            if ("adaptivefg" in columns) add("COALESCE(length(adaptivefg), 0) <= $LAYER_LIMIT")
+            add("length(icon) <= $LAYER_LIMIT")
+        }.joinToString(" AND ")
+        if ("icon" in columns) {
+            for (layer in listOf("icon", "adaptivefg").filter { it in columns }) {
+                selected += "CASE WHEN $conditions THEN $layer END AS $layer"
+            }
+        }
+        return selected.joinToString().ifEmpty { "NULL" }
+    }
 
     private fun rows(cursor: Cursor): List<Row> {
         val columns = cursor.columnNames
@@ -147,5 +181,8 @@ internal object BackupFiles {
     private const val SMALL_LIMIT = 8L * 1024 * 1024
     private const val DATABASE_COUNT = 6
     private const val ENTRY_LIMIT = 20_000
+    private val DRAWER_FIELDS =
+        setOf("_id", "componentname", "profileid", "title", "flags", "customiconsource", "source")
+    private const val LAYER_LIMIT = 900 * 1024
     private const val ROW_LIMIT = 10_000
 }

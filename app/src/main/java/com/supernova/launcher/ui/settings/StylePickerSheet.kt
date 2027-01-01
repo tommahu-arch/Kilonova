@@ -1,5 +1,6 @@
 package com.supernova.launcher.ui.settings
 
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -15,13 +16,13 @@ import androidx.core.view.isVisible
 import com.supernova.launcher.R
 import com.supernova.launcher.data.Pref
 import com.supernova.launcher.databinding.SheetStylePickerBinding
+import com.supernova.launcher.ui.FadingTextView
 import com.supernova.launcher.ui.LabelStyler
 import com.supernova.launcher.ui.LauncherViewModel
 import com.supernova.launcher.ui.PressScale
 import com.supernova.launcher.ui.Steppers
 import com.supernova.launcher.ui.dp
 import com.supernova.launcher.ui.textSizeOf
-import com.supernova.launcher.ui.theme.AccentColor
 import com.supernova.launcher.ui.theme.ColorSpec
 import com.supernova.launcher.ui.theme.PaletteFactory
 import com.supernova.launcher.ui.theme.PaletteRole
@@ -74,13 +75,13 @@ object StylePickerSheet {
         return com.supernova.launcher.data.IconGlass.fromName(glass) != com.supernova.launcher.data.IconGlass.OFF
     }
 
-    fun show(context: Context, viewModel: LauncherViewModel, surfaceId: SurfaceId, onDismiss: () -> Unit = {}) {
+    fun show(context: Context, viewModel: LauncherViewModel, surfaceId: SurfaceId, onDismiss: () -> Unit = {}): Dialog {
         val binding = SheetStylePickerBinding.inflate(LayoutInflater.from(context))
         val dialog = com.supernova.launcher.ui.Sheets.open(context)
         dialog.setContentView(binding.root)
 
         val prefs = viewModel.state.value.prefs
-        val fallbackSeed = ThemeEngine.accentColor(context, prefs.accentColor)
+        val fallbackSeed = ThemeEngine.accentColor(context, prefs)
         val palette = PaletteFactory.resolve(
             context, prefs.paletteSource, prefs.paletteSeed, fallbackSeed
         )
@@ -333,8 +334,7 @@ object StylePickerSheet {
                 return
             }
             if (SurfaceOpacity.handles(surfaceId)) {
-                // The page's own slider holds it; one stored here
-                // before goes, or it would override that for good.
+                // Clear any older style alpha so the preference takes effect.
                 SurfaceOpacity.setPref(viewModel, surfaceId, percent)
                 style = style.copy(alpha = null)
             } else {
@@ -375,14 +375,23 @@ object StylePickerSheet {
             binding.opacitySeek.progress = initial
             binding.opacityValue.text = context.getString(R.string.opacity_percent, initial)
             binding.opacitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private var dragging = false
+
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                     binding.opacityValue.text = context.getString(R.string.opacity_percent, progress)
                     if (editingLabels()) binding.stripText.setTextColor(labelAtOpacity(progress))
+                    // Keyboard and accessibility actions have no touch release.
+                    if (fromUser && !dragging) applyOpacity(progress)
                 }
 
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                override fun onStartTrackingTouch(seekBar: SeekBar) {
+                    dragging = true
+                }
 
-                override fun onStopTrackingTouch(seekBar: SeekBar) = applyOpacity(seekBar.progress)
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    dragging = false
+                    applyOpacity(seekBar.progress)
+                }
             })
             // A percent a tap, or held; the bar's own listener keeps the
             // label, and the write waits for the press to end.
@@ -413,6 +422,7 @@ object StylePickerSheet {
         renderStrip()
         showCustom()
         dialog.show()
+        return dialog
     }
 
     // A stepper pair read out as the bar it belongs to.
@@ -517,7 +527,7 @@ object StylePickerSheet {
         return view
     }
 
-    private fun rowLabel(context: Context, textRes: Int): TextView = TextView(context).apply {
+    private fun rowLabel(context: Context, textRes: Int): TextView = FadingTextView(context).apply {
         setText(textRes)
         setTextColor(context.getColor(R.color.textSecondary))
         textSizeOf(R.dimen.text_secondary)

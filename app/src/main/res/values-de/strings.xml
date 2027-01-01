@@ -51,7 +51,7 @@
     </plurals>
     <string name="no_room_on_page">Kein Platz auf dieser Seite</string>
     <string name="no_room_anywhere">Auf keiner Seite ist Platz</string>
-    <string name="widget_not_in_dock">Widgets können nicht ins Dock</string>
+    <string name="widget_not_in_dock">Dieses Widget passt nicht ins Dock</string>
     <string name="shortcut_not_in_dock">Erst zum Startbildschirm hinzufügen, dann ins Dock verschieben</string>
     <string name="added_to_page">Zu Seite %1$d hinzugefügt</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -76,6 +76,10 @@
     <plurals name="backup_dropped_apps">
         <item quantity="one">%1$d fehlende App übersprungen.</item>
         <item quantity="other">%1$d fehlende Apps übersprungen.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">%1$d nicht verfügbare Verknüpfung übersprungen.</item>
+        <item quantity="other">%1$d nicht verfügbare Verknüpfungen übersprungen.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">%1$d Widget muss eventuell neu eingerichtet werden.</item>

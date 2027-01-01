@@ -128,7 +128,7 @@ internal object OnboardingChoices {
 
         companion object {
             fun of(prefs: LauncherPrefs): Names =
-                if (!prefs.showLabels) HIDDEN else entries.first { it.font == prefs.labelFont }
+                if (!prefs.showLabels) HIDDEN else entries.firstOrNull { it.font == prefs.labelFont } ?: STANDARD
         }
     }
 
@@ -183,7 +183,7 @@ internal object OnboardingChoices {
         accents: Map<AccentColor, Int>,
         random: Random
     ): List<PrefWrite<*>> {
-        val accent = AccentColor.entries.random(random)
+        val accent = AccentColor.presets.random(random)
         return compose(
             prefs, profile, night,
             SHAPES.drop(1).random(random),

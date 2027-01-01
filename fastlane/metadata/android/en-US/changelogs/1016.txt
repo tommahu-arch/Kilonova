@@ -1,0 +1,2 @@
+- Merged Super Launcher 0.4.0: widgets in the dock, side dock on landscape phones, custom accent colour, app shortcuts Show/Hide/Minimised, editable search providers, more languages and fixes.
+- Dock insert-and-shift works around dock widgets and in the side dock.

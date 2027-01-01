@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
+import com.supernova.launcher.ui.snackbar
 import com.supernova.launcher.R
 import com.supernova.launcher.data.DrawerGroup
 import com.supernova.launcher.data.DrawerGroupType
@@ -249,7 +249,7 @@ class DrawerGroupsPane(
         title = null
         awaiting = null
         refresh()
-        Snackbar.make(container, activity.getString(R.string.group_deleted, group.name), Snackbar.LENGTH_LONG)
+        snackbar(container, activity.getString(R.string.group_deleted, group.name))
             .setAction(R.string.undo) { viewModel.restoreGroup(before, group.id) }
             .show()
     }

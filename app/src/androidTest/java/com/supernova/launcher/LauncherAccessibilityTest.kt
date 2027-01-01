@@ -7,12 +7,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.supernova.launcher.ui.FolderMoveMode
 import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.PageIndicatorView
@@ -25,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -91,17 +96,20 @@ class LauncherAccessibilityTest {
             Intent(context, LauncherActivity::class.java).setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        UiDevice.getInstance(instrumentation).waitForIdle()
+        // An idle window can still belong to the previous activity.
+        val deadline = SystemClock.uptimeMillis() + 10_000
         var activity: LauncherActivity? = null
-        instrumentation.runOnMainSync {
-            activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<LauncherActivity>().singleOrNull()
-        }
-        return checkNotNull(activity)
+        do {
+            instrumentation.runOnMainSync {
+                activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<LauncherActivity>().singleOrNull { it.hasWindowFocus() }
+            }
+            if (activity == null) SystemClock.sleep(50)
+        } while (activity == null && SystemClock.uptimeMillis() < deadline)
+        return checkNotNull(activity) { "Launcher did not resume with window focus" }
     }
 
-    @Test
-    fun editHomeActionOpensTheWidgetSheet() {
+    private fun openEditHome(): LauncherActivity {
         val activity = launcher()
         instrumentation.runOnMainSync {
             val pager = activity.findViewById<View>(R.id.workspacePager)
@@ -110,7 +118,71 @@ class LauncherAccessibilityTest {
             }
             assertTrue(pager.performAccessibilityAction(edit.id, null))
             assertTrue(activity.findViewById<View>(R.id.editChipSettings).isShown)
-            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        return activity
+    }
+
+    @Test
+    fun editHomeActionOpensTheWidgetSheet() {
+        val activity = openEditHome()
+        instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Test
+    fun widgetsHeaderExpandsWithoutSearchOnTap() = checkWidgetExpansion(searchFocused = false) {
+        tapWidgetView("editWidgetHeader")
+    }
+
+    @Test
+    fun widgetsHeaderExpandsWithoutSearchOnAccessibilityClick() = checkWidgetExpansion(searchFocused = false) { activity ->
+        instrumentation.runOnMainSync {
+            val header = activity.findViewById<View>(R.id.editWidgetHeader)
+            assertEquals(activity.getString(R.string.edit_widgets_title), header.contentDescription)
+            assertTrue(header.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        }
+    }
+
+    @Test
+    fun tappingWidgetSearchStillExpandsAndFocusesIt() = checkWidgetExpansion(searchFocused = true) {
+        tapWidgetView("editWidgetSearch")
+    }
+
+    private fun tapWidgetView(id: String) {
+        val device = UiDevice.getInstance(instrumentation)
+        checkNotNull(device.findObject(By.res(context.packageName, id))).click()
+    }
+
+    private fun checkWidgetExpansion(searchFocused: Boolean, activate: (LauncherActivity) -> Unit) {
+        val activity = openEditHome()
+        fun awaitSheet(expected: Int) {
+            val deadline = SystemClock.uptimeMillis() + 5000
+            var state = BottomSheetBehavior.STATE_HIDDEN
+            do {
+                SystemClock.sleep(50)
+                instrumentation.runOnMainSync {
+                    val sheet = activity.findViewById<View>(R.id.editWidgetSheet)
+                    state = BottomSheetBehavior.from(sheet).state
+                }
+            } while (state != expected && SystemClock.uptimeMillis() < deadline)
+            assertEquals(expected, state)
+        }
+        try {
+            awaitSheet(BottomSheetBehavior.STATE_COLLAPSED)
+            var locked = false
+            instrumentation.runOnMainSync { locked = activity.findViewById<View>(R.id.editLockedPanel).isShown }
+            assumeFalse("Layout locked", locked)
+            activate(activity)
+            awaitSheet(BottomSheetBehavior.STATE_EXPANDED)
+            instrumentation.runOnMainSync {
+                val search = activity.findViewById<View>(R.id.editWidgetSearch)
+                assertEquals(searchFocused, search.hasFocus())
+                if (!searchFocused) {
+                    val insets = checkNotNull(ViewCompat.getRootWindowInsets(search))
+                    assertFalse(insets.isVisible(WindowInsetsCompat.Type.ime()))
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
         }
     }
 

@@ -60,7 +60,7 @@
     </plurals>
     <string name="no_room_on_page">No room on this page</string>
     <string name="no_room_anywhere">No room on any page</string>
-    <string name="widget_not_in_dock">Widgets can\'t go in the dock</string>
+    <string name="widget_not_in_dock">This widget doesn’t fit in the dock</string>
     <string name="shortcut_not_in_dock">Add it to the home screen first, then move it to the dock</string>
     <string name="added_to_page">Added to page %1$d</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -89,6 +89,10 @@
     <plurals name="backup_dropped_apps">
         <item quantity="one">Skipped %1$d missing app.</item>
         <item quantity="other">Skipped %1$d missing apps.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">Skipped %1$d unavailable shortcut.</item>
+        <item quantity="other">Skipped %1$d unavailable shortcuts.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">%1$d widget may need setting up again.</item>
@@ -468,7 +472,7 @@
     <string name="auto_backups_latest">Latest %1$s</string>
     <string name="restore_backup_q">Restore this backup?</string>
     <string name="import_confirm_own">This replaces your home screen and all settings with the ones in the backup. Your current setup is saved under Automatic backups first.</string>
-    <string name="import_confirm_other_look">This replaces your home screen with the layout from another launcher\'s backup, with its grids, folder look, icon sizes, labels and icon pack. Your other settings stay. Your current setup is saved under Automatic backups first.</string>
+    <string name="import_confirm_other_look">This replaces your home screen. The backup can also change your home page, grids, padding, folders, icons and labels, icon pack, scrolling, drawer animation, gestures, Home button action and notification badges. Your current setup is saved under Automatic backups first.</string>
     <string name="restore">Restore</string>
     <string name="settings_section_backup">Backup</string>
     <string name="back">Back</string>
@@ -883,6 +887,8 @@
     <string name="font_default">Default</string>
     <string name="font_condensed">Condensed</string>
     <string name="font_serif">Serif</string>
+    <string name="font_import">Import font (TTF or OTF)…</string>
+    <string name="font_error">Couldn’t import font. Choose a valid TTF or OTF file up to 32 MB.</string>
     <string name="font_monospace">Monospace</string>
     <string name="dock_infinite_scroll">Infinite scroll</string>
     <string name="dock_locked">Lock dock</string>
@@ -1014,12 +1020,12 @@
     <!-- The switch for the apps the empty search window suggests: the recent apps row, or with the Window style the three tabs below. -->
     <string name="search_suggested_apps">Suggested apps</string>
     <!-- "Window" is the Search window style option (search_window_window). -->
-    <string name="search_suggested_apps_summary">Recent apps, or the Window style’s Frequent, Recent and New/Updated tabs</string>
-    <!-- The tabs over the apps in the empty search window (Window style); shown in capitals. -->
+    <string name="search_suggested_apps_summary">Recent apps, or the Window style’s Frequent, Recent and Latest tabs</string>
+    <!-- The tabs above suggested apps in the empty search window (Window style). -->
     <string name="search_tab_frequent">Frequent</string>
     <string name="search_tab_recent">Recent</string>
     <!-- Apps installed or updated lately. -->
-    <string name="search_tab_new_updated">New/Updated</string>
+    <string name="search_tab_new_updated">Latest</string>
     <string name="search_bar_chips">Buttons</string>
     <string name="search_bar_chip_voice">Voice search</string>
     <string name="search_bar_chip_assistant">Assistant</string>
@@ -1136,7 +1142,14 @@
     <string name="popup_menu_rows">Popup menu items</string>
     <!-- Under Popup menu items: how many extra rows each menu has. -->
     <string name="popup_rows_summary">%1$d on Home · %2$d in the drawer</string>
-    <string name="popup_notifications">Notifications in popup</string>
+    <!-- What appears in an app icon's long-press menu. -->
+    <string name="popup_shortcut_mode">App shortcuts</string>
+    <string name="popup_shortcuts_show">Show</string>
+    <string name="popup_shortcuts_hide">Hide</string>
+    <string name="popup_shortcuts_minimised">Minimised</string>
+    <!-- Expands the app actions again when its shortcuts are open. -->
+    <string name="popup_expand_menu">Menu</string>
+    <string name="popup_notifications">Show notifications</string>
     <string name="popup_notification_count">Notifications shown</string>
     <string name="popup_row_store">Show in store</string>
     <string name="popup_row_close_app">Close app</string>
@@ -1342,8 +1355,8 @@
     <!-- Home edit mode -->
     <string name="edit_widgets_title">Widgets</string>
     <string name="search_widgets_hint">Search widgets</string>
-    <string name="edit_home_page">Home page</string>
-    <string name="edit_make_home_page">Make this the home page</string>
+    <string name="edit_home_page">Default home page</string>
+    <string name="edit_make_home_page">Set as default home page</string>
     <string name="edit_home_page_set">Set as the home page</string>
     <string name="shortcut_row_subtitle">Shortcut</string>
     <string name="launcher_action_row_subtitle">Launcher action</string>
@@ -1368,6 +1381,9 @@
          tap drops the icon and says where it landed. -->
     <string name="a11y_edit_home">Edit Home</string>
     <string name="a11y_move_item">Move item</string>
+    <string name="a11y_move_to_group">Move to tab or folder</string>
+    <string name="a11y_move_to_folder">Move to folder</string>
+    <string name="a11y_move_to_tab">Move to tab</string>
     <string name="a11y_cancel_move">Cancel move</string>
     <string name="a11y_move_cancelled">Move cancelled</string>
     <string name="a11y_moving">Moving %1$s. Pick where it goes, or go back to cancel.</string>
@@ -1395,4 +1411,7 @@
     <string name="a11y_taller">Make taller</string>
     <string name="a11y_shorter">Make shorter</string>
     <string name="a11y_no_room">No free spot there</string>
+    <string name="search_chip_add">Add provider</string>
+    <string name="search_chip_edit">Edit %1$s</string>
+    <string name="search_chip_invalid" formatted="false">Enter an HTTPS URL with %s where the search goes</string>
 </resources>

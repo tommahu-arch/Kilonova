@@ -46,6 +46,7 @@ import com.supernova.launcher.data.Pref
 import com.supernova.launcher.data.PrefWrite
 import com.supernova.launcher.databinding.ActivityOnboardingBinding
 import com.supernova.launcher.runLogged
+import com.supernova.launcher.ui.FadingTextView
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LauncherViewModel
 import com.supernova.launcher.ui.PressScale
@@ -96,7 +97,7 @@ class OnboardingActivity : AppCompatActivity() {
     private val viewModel: LauncherViewModel by viewModels { LauncherViewModel.Factory(appGraph) }
     private val isRerun by lazy { intent.getBooleanExtra(EXTRA_RERUN, false) }
     private val profile by lazy { DeviceProfile.forDevice(this) }
-    private val accents by lazy { AccentColor.entries.associateWith { ThemeEngine.accentColor(this, it) } }
+    private val accents by lazy { AccentColor.presets.associateWith { getColor(it.colorRes) } }
     private var seedJob: Job? = null
 
     // This run planted the fresh-install layout, so a new grid may plant it
@@ -120,7 +121,6 @@ class OnboardingActivity : AppCompatActivity() {
     // to set up but making it the home app, as the last page would.
     private val backup = com.supernova.launcher.ui.BackupTransfer(
         this, { viewModel },
-        onRestored = { viewModel.markOnboardingComplete() },
         onImported = {
             plantedHere = false
             askHomeRoleThen(::finishOnboarding)
@@ -595,7 +595,7 @@ class OnboardingActivity : AppCompatActivity() {
             ).apply { shape = GradientDrawable.OVAL },
             { OnboardingChoices.colourOf(it, accents) == null }
         ) { choose(OnboardingChoices.wallpaperWrites(wallpaper?.first, accents)) }
-        AccentColor.entries.forEach { accent ->
+        AccentColor.presets.forEach { accent ->
             val color = accents.getValue(accent)
             swatches += tiles.swatch(
                 getString(EnumLabels.of(accent)),
@@ -608,7 +608,7 @@ class OnboardingActivity : AppCompatActivity() {
         }
         val column = tiles.vertical()
         column.addView(tiles.grid(COLOR_COLUMNS, swatches, gapDp = OnboardingTiles.GAP_DP), tiles.matchWrap())
-        val name = TextView(this).apply {
+        val name = FadingTextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = NAME_SP
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -628,7 +628,7 @@ class OnboardingActivity : AppCompatActivity() {
     private fun buildShapes(): View {
         setTexts(R.string.onboarding_shape_title, "")
         liveText = binding.onboardingSubtitle to { prefs -> getString(EnumLabels.of(prefs.iconShape)) }
-        val accent = ThemeEngine.accentColor(this, prefs.accentColor)
+        val accent = ThemeEngine.accentColor(this, prefs)
         val views = OnboardingChoices.SHAPES.map { shape ->
             val swatch = ShapeSwatchView(this)
             swatch.shape = shape
@@ -654,7 +654,7 @@ class OnboardingActivity : AppCompatActivity() {
         val renderer = IconRenderer(this)
         val current = prefs
         val custom = CustomShapeSpec.decode(current.iconShapeCustom)
-        val accent = ThemeEngine.accentColor(this, current.accentColor)
+        val accent = ThemeEngine.accentColor(this, current)
         val views = OnboardingChoices.Finish.entries.map { finish ->
             val image = ImageView(this)
             if (source != null) {
@@ -710,7 +710,7 @@ class OnboardingActivity : AppCompatActivity() {
             mini.cellColor = MINI_GRID
             mini.set(rows, cols)
             column.addView(mini, LinearLayout.LayoutParams(dp(GRID_W_DP), dp(GRID_H_DP)))
-            column.addView(TextView(this).apply {
+            column.addView(FadingTextView(this).apply {
                 text = getString(R.string.onboarding_grid_size, rows, cols)
                 setTextColor(getColor(R.color.onboardingSummary))
                 textSize = SMALL_SP
@@ -728,7 +728,7 @@ class OnboardingActivity : AppCompatActivity() {
     private fun buildNames(): View {
         setTexts(R.string.onboarding_names_title, getString(R.string.onboarding_names_summary))
         val views = OnboardingChoices.Names.entries.map { names ->
-            val sample = TextView(this).apply {
+            val sample = FadingTextView(this).apply {
                 setText(R.string.onboarding_names_sample)
                 setTextColor(Color.WHITE)
                 textSize = SAMPLE_SP
@@ -757,7 +757,7 @@ class OnboardingActivity : AppCompatActivity() {
     private fun buildDone(): View {
         setTexts(R.string.onboarding_done_title, "")
         liveText = binding.onboardingSubtitle to { prefs -> summary(prefs) }
-        return TextView(this).apply {
+        return FadingTextView(this).apply {
             if (!isRerun) setText(R.string.onboarding_done_later)
             setTextColor(getColor(R.color.onboardingSummary))
             textSize = SMALL_TEXT_SP

@@ -53,7 +53,7 @@
     </plurals>
     <string name="no_room_on_page">Brak miejsca na tej stronie</string>
     <string name="no_room_anywhere">Brak miejsca na wszystkich stronach</string>
-    <string name="widget_not_in_dock">W docku nie można umieszczać widżetów</string>
+    <string name="widget_not_in_dock">Ten widżet nie mieści się w doku</string>
     <string name="shortcut_not_in_dock">Najpierw dodaj skrót do ekranu głównego, a potem przenieś go do docku</string>
     <string name="added_to_page">Dodano na stronie %1$d</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -84,6 +84,12 @@
         <item quantity="few">Pominięto %1$d brakujące aplikacje.</item>
         <item quantity="many">Pominięto %1$d brakujących aplikacji.</item>
         <item quantity="other">Pominięto %1$d brakującej aplikacji.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">Pominięto %1$d niedostępny skrót.</item>
+        <item quantity="few">Pominięto %1$d niedostępne skróty.</item>
+        <item quantity="many">Pominięto %1$d niedostępnych skrótów.</item>
+        <item quantity="other">Pominięto %1$d niedostępnego skrótu.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">%1$d widżet może wymagać ponownej konfiguracji.</item>

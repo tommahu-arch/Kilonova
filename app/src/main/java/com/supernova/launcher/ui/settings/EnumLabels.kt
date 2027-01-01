@@ -23,6 +23,7 @@ import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.AnimationSpeed
 import com.supernova.launcher.ui.LaunchAnimation
 import com.supernova.launcher.ui.PopupExtraRow
+import com.supernova.launcher.ui.PopupShortcutMode
 import com.supernova.launcher.ui.ScrollEffect
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
@@ -197,6 +198,7 @@ object EnumLabels {
         AccentColor.GREEN -> R.string.accent_green
         AccentColor.TEAL -> R.string.accent_teal
         AccentColor.CYAN -> R.string.accent_cyan
+        AccentColor.CUSTOM -> R.string.custom_color_title
     }
 
     @StringRes
@@ -335,6 +337,13 @@ object EnumLabels {
     }
 
     @StringRes
+    fun of(mode: PopupShortcutMode): Int = when (mode) {
+        PopupShortcutMode.SHOW -> R.string.popup_shortcuts_show
+        PopupShortcutMode.HIDE -> R.string.popup_shortcuts_hide
+        PopupShortcutMode.MINIMISED -> R.string.popup_shortcuts_minimised
+    }
+
+    @StringRes
     fun of(style: com.supernova.launcher.ui.PopupMenuStyle): Int = when (style) {
         com.supernova.launcher.ui.PopupMenuStyle.BLOCK -> R.string.popup_style_block
         com.supernova.launcher.ui.PopupMenuStyle.PILLS -> R.string.popup_style_pills
@@ -393,7 +402,7 @@ object EnumLabels {
 
     @StringRes
     fun of(font: LabelFont): Int = when (font) {
-        LabelFont.DEFAULT -> R.string.font_default
+        LabelFont.DEFAULT, LabelFont.CUSTOM -> R.string.font_default
         LabelFont.CONDENSED -> R.string.font_condensed
         LabelFont.SERIF -> R.string.font_serif
         LabelFont.MONOSPACE -> R.string.font_monospace

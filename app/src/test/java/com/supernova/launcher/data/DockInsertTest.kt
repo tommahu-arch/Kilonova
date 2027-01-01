@@ -48,4 +48,15 @@ class DockInsertTest {
         assertNull(DockInsert.plan(all, null, 0, 2))
         assertEquals(mapOf("c" to 3), DockInsert.plan(all, null, 2, 2))
     }
+
+    @Test
+    fun iconsNeverSlideIntoOrPastAWidget() {
+        // a b [widget 2,3] _ : the gap lies beyond the widget, so no room.
+        val icons = mapOf("a" to 0, "b" to 1)
+        assertNull(DockInsert.plan(icons, null, 1, 5, setOf(2, 3)))
+        // With a gap on the near side, only that side moves.
+        assertEquals(mapOf("b" to 0), DockInsert.plan(mapOf("b" to 1), null, 1, 5, setOf(2, 3)))
+        // A slot the widget covers takes nothing.
+        assertNull(DockInsert.plan(icons, null, 3, 5, setOf(2, 3)))
+    }
 }

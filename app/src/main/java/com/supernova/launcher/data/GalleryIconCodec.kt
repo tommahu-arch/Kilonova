@@ -22,16 +22,12 @@ object GalleryIconCodec {
     private const val MAX_ENCODED_CHARS = 200 * 1024
     private const val MIN_SIZE = 48
 
-    fun encode(context: Context, uri: Uri): String? {
-        val source = decodeSampled(context, uri) ?: return null
-        try {
-            var size = ICON_SIZE
-            while (size >= MIN_SIZE) {
-                val encoded = encodeAt(source, size)
-                if (encoded.length <= MAX_ENCODED_CHARS) return encoded
-                size /= 2
-            }
-            return null
+    fun encode(context: Context, uri: Uri, folder: Boolean = false): String? {
+        // Folder artwork may fill a 2x2 tile. Keep the same storage budget.
+        val target = if (folder) ICON_SIZE * 2 else ICON_SIZE
+        val source = decodeSampled(context, uri, target) ?: return null
+        return try {
+            encode(source, minOf(target, minOf(source.width, source.height).coerceAtLeast(ICON_SIZE)))
         } finally {
             source.recycle()
         }
@@ -43,20 +39,42 @@ object GalleryIconCodec {
     fun encode(drawable: android.graphics.drawable.Drawable): String? {
         val source = drawableToBitmap(drawable) ?: return null
         return try {
-            var size = ICON_SIZE
-            while (size >= MIN_SIZE) {
-                val encoded = encodeAt(source, size)
-                if (encoded.length <= MAX_ENCODED_CHARS) return encoded
-                size /= 2
-            }
-            null
+            encode(source)
         } finally {
             source.recycle()
         }
     }
 
-    fun encode(bitmap: Bitmap): String? {
-        var size = ICON_SIZE
+    // A backup can store the two layers separately. Keep them unmasked so
+    // the regular picture renderer can apply the user's current icon shape.
+    internal fun encodeBackup(image: ByteArray, foreground: ByteArray? = null): String? {
+        fun layer(bytes: ByteArray): Bitmap? = runCatching {
+            val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+            val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val longest = maxOf(info.size.width, info.size.height)
+                decoder.setTargetSampleSize((longest / ICON_SIZE).coerceAtLeast(1))
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            centerCrop(bitmap, ICON_SIZE).also { bitmap.recycle() }
+        }.getOrNull()
+
+        val base = layer(image) ?: return null
+        return try {
+            val top = foreground?.let(::layer)
+            if (top != null) {
+                Canvas(base).drawBitmap(top, 0f, 0f, null)
+                top.recycle()
+            }
+            if (foreground != null && top == null) null else encode(base)
+        } finally {
+            base.recycle()
+        }
+    }
+
+    fun encode(bitmap: Bitmap): String? = encode(bitmap, ICON_SIZE)
+
+    private fun encode(bitmap: Bitmap, target: Int): String? {
+        var size = target
         while (size >= MIN_SIZE) {
             val encoded = encodeAt(bitmap, size)
             if (encoded.length <= MAX_ENCODED_CHARS) return encoded
@@ -112,14 +130,14 @@ object GalleryIconCodec {
     // says; BitmapFactory ignored the tag, so a portrait phone photo became
     // a sideways icon (and stayed so in backups). Sampled while decoding, so
     // a camera-sized image never materializes at full resolution just to
-    // become a 192px icon, and in software memory, which the crop's canvas
+    // become an icon, and in software memory, which the crop's canvas
     // needs to read it.
-    private fun decodeSampled(context: Context, uri: Uri): Bitmap? = runLogged("read picked image") {
+    private fun decodeSampled(context: Context, uri: Uri, target: Int): Bitmap? = runLogged("read picked image") {
         val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
         android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val shortSide = minOf(info.size.width, info.size.height)
             var sample = 1
-            while (shortSide / (sample * 2) >= ICON_SIZE) sample *= 2
+            while (shortSide / (sample * 2) >= target) sample *= 2
             decoder.setTargetSampleSize(sample)
             decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
         }

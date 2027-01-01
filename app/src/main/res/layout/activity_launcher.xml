@@ -50,8 +50,6 @@
         android:layout_gravity="bottom"
         android:layout_margin="@dimen/space_ms"
         android:background="@android:color/transparent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
         android:padding="@dimen/space_xs" />
 
     <!-- Full width for the line style; applyDockChrome centres it over the
@@ -566,7 +564,7 @@
                 android:textColor="@color/textSecondary"
                 android:textSize="@dimen/text_body" />
 
-            <androidx.appcompat.widget.SwitchCompat
+            <com.supernova.launcher.ui.FadingSwitch
                 android:id="@+id/editLockedRelock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -591,6 +589,9 @@
             android:id="@+id/editWidgetHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/edit_widgets_title"
+            android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="@dimen/space_ml"
@@ -609,6 +610,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_md"
+                android:importantForAccessibility="no"
                 android:text="@string/edit_widgets_title"
                 android:textColor="@color/textPrimary"
                 android:textSize="@dimen/text_title" />
@@ -665,7 +667,7 @@
         android:id="@+id/searchBackdrop"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#66000000"
+        android:background="@color/searchWindowBackdrop"
         android:clickable="true"
         android:elevation="16dp"
         android:importantForAccessibility="no"

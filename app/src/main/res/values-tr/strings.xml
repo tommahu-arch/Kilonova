@@ -57,7 +57,7 @@
     </plurals>
     <string name="no_room_on_page">Bu sayfada yer yok</string>
     <string name="no_room_anywhere">Hiçbir sayfada yer yok</string>
-    <string name="widget_not_in_dock">Widget\'lar dock\'a eklenemez</string>
+    <string name="widget_not_in_dock">Bu widget dock’a sığmıyor</string>
     <string name="shortcut_not_in_dock">Önce ana ekrana ekleyin, sonra dock\'a taşıyın</string>
     <string name="added_to_page">%1$d. sayfaya eklendi</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -84,6 +84,10 @@
     <plurals name="backup_dropped_apps">
         <item quantity="one">%1$d eksik uygulama atlandı.</item>
         <item quantity="other">%1$d eksik uygulama atlandı.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">Kullanılamayan %1$d kısayol atlandı.</item>
+        <item quantity="other">Kullanılamayan %1$d kısayol atlandı.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">%1$d widget\'ın yeniden kurulması gerekebilir.</item>
@@ -452,7 +456,7 @@
     <string name="auto_backups_latest">En son: %1$s</string>
     <string name="restore_backup_q">Bu yedek geri yüklensin mi?</string>
     <string name="import_confirm_own">Bu işlem ana ekranınızı ve tüm ayarları yedektekilerle değiştirir. Mevcut düzeniniz önce Otomatik yedekler altına kaydedilir.</string>
-    <string name="import_confirm_other_look">Bu işlem ana ekranınızı başka bir başlatıcının yedeğindeki düzenle; ızgaraları, klasör görünümü, simge boyutları, etiketleri ve simge paketiyle birlikte değiştirir. Diğer ayarlarınız korunur. Mevcut düzeniniz önce Otomatik yedekler altına kaydedilir.</string>
+    <string name="import_confirm_other_look">Bu işlem ana ekranınızı değiştirir. Yedek ayrıca ana sayfayı, ızgaraları, kenar boşluklarını, klasörleri, simgeleri ve etiketleri, simge paketini, kaydırmayı, uygulama çekmecesi animasyonunu, hareketleri, Ana ekran düğmesinin işlevini ve bildirim rozetlerini değiştirebilir. Mevcut düzeniniz önce Otomatik yedekler altına kaydedilir.</string>
     <string name="restore">Geri yükle</string>
     <string name="settings_section_backup">Yedekleme</string>
     <string name="back">Geri</string>
@@ -640,7 +644,6 @@
     <string name="about_no_browser">Bağlantıları açabilecek uygulama yok</string>
     <string name="about_source">Kaynak kodu</string>
     <string name="about_privacy">Gizlilik politikası</string>
-    <string name="about_privacy_summary">Veri toplanmaz</string>
     <string name="crash_log">Çökme günlüğü</string>
     <string name="crash_log_none">Kaydedilmiş çökme yok</string>
     <plurals name="crash_log_count">
@@ -659,7 +662,6 @@
     <string name="crash_log_clear">Temizle</string>
     <string name="crash_log_subject">Kilonova çökme günlüğü</string>
     <string name="crash_log_share_failed">Çökme günlüğü paylaşılamadı: %1$s</string>
-    <string name="about_license_text">Kilonova, GNU Affero Genel Kamu Lisansı v3.0 kapsamında yayımlanan özgür bir yazılımdır. Bu lisansın koşulları altında yeniden dağıtabilir ve değiştirebilirsiniz; hiçbir garanti olmadan sunulur. Tam metin, kaynak deposundaki LICENSE dosyasında yer alır.</string>
     <string name="section_home_subtitle">Izgara, simgeler, etiketler ve sayfalar</string>
     <string name="section_dock_subtitle">Simgeler, arka plan ve sayfalar</string>
     <string name="section_drawer_subtitle">Düzen, stil ve gruplar</string>
@@ -944,12 +946,12 @@
     <!-- The switch for the apps the empty search window suggests: the recent apps row, or with the Window style the three tabs below. -->
     <string name="search_suggested_apps">Önerilen uygulamalar</string>
     <!-- "Window" is the Search window style option (search_window_window). -->
-    <string name="search_suggested_apps_summary">Son uygulamalar veya Pencere stilinin Sık kullanılan, Son kullanılan ve Yeni/Güncel sekmeleri</string>
+    <string name="search_suggested_apps_summary">Son uygulamalar veya Pencere stilinin Sık kullanılan, Son kullanılan ve En yeni sekmeleri</string>
     <!-- The tabs over the apps in the empty search window (Window style); shown in capitals. -->
     <string name="search_tab_frequent">Sık kullanılan</string>
     <string name="search_tab_recent">Son kullanılan</string>
     <!-- Apps installed or updated lately. -->
-    <string name="search_tab_new_updated">Yeni/Güncel</string>
+    <string name="search_tab_new_updated">En yeni</string>
     <string name="search_bar_chips">Düğmeler</string>
     <string name="search_bar_chip_voice">Sesli arama</string>
     <string name="search_bar_chip_assistant">Asistan</string>
@@ -1172,7 +1174,6 @@
     <string name="onboarding_import_lead">Başka bir başlatıcıdan mı geliyorsunuz?</string>
     <!-- Keep the u tags: they underline it as a link. -->
     <string name="onboarding_import_action"><u>Ayarlarınızı içe aktarın</u></string>
-    <string name="onboarding_privacy_line">Kilonova hiç veri toplamaz.</string>
     <string name="onboarding_privacy_link"><u>Gizlilik politikası</u></string>
     <string name="onboarding_previous">Önceki</string>
     <string name="onboarding_skip">Atla</string>

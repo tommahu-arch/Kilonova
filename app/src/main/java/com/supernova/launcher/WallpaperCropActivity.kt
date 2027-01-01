@@ -19,6 +19,7 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.supernova.launcher.databinding.ActivityWallpaperCropBinding
+import com.supernova.launcher.ui.FoldWallpaper
 import com.supernova.launcher.ui.WallpaperCrop
 import com.supernova.launcher.ui.dp
 import com.supernova.launcher.ui.theme.ThemeEngine
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// Sets an image picked from files as the wallpaper. The image fills the
+// Sets an image from the gallery or files as the wallpaper. It fills the
 // screen to be moved and zoomed into place, and Set wallpaper asks where it
 // goes: the home screen, the lock screen, or both. The system's own crop
 // screen set both with no choice on many phones (One UI's among them), so
@@ -138,7 +139,8 @@ class WallpaperCropActivity : AppCompatActivity() {
                     val whole = decodeFull(uri, framed.height, frameHeight, landscape)
                     for ((flags, crop) in pieces) {
                         val bitmap = cut(whole, crop, frameHeight)
-                        manager.setBitmap(bitmap, null, true, flags)
+                        val id = manager.setBitmap(bitmap, null, true, flags)
+                        FoldWallpaper.remember(this@WallpaperCropActivity, flags, id)
                         if (bitmap !== whole) bitmap.recycle()
                     }
                     whole.recycle()

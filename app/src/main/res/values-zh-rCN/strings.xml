@@ -50,7 +50,7 @@
     </plurals>
     <string name="no_room_on_page">此页面没有空位</string>
     <string name="no_room_anywhere">所有页面都没有空位</string>
-    <string name="widget_not_in_dock">微件无法放入 Dock 栏</string>
+    <string name="widget_not_in_dock">Dock 栏放不下此微件</string>
     <string name="shortcut_not_in_dock">请先添加到主屏幕，再移到 Dock 栏</string>
     <string name="added_to_page">已添加到第 %1$d 页</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -72,6 +72,9 @@
     </plurals>
     <plurals name="backup_dropped_apps">
         <item quantity="other">已跳过 %1$d 个未安装的应用。</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="other">已跳过 %1$d 个不可用的快捷方式。</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="other">有 %1$d 个微件可能需要重新设置。</item>

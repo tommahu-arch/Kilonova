@@ -52,7 +52,7 @@
     </plurals>
     <string name="no_room_on_page">No hay espacio en esta página</string>
     <string name="no_room_anywhere">No hay espacio en ninguna página</string>
-    <string name="widget_not_in_dock">No se pueden poner widgets en el dock</string>
+    <string name="widget_not_in_dock">Este widget no cabe en el dock</string>
     <string name="shortcut_not_in_dock">Añádelo primero a la pantalla de inicio y luego muévelo al dock</string>
     <string name="added_to_page">Se añadió a la página %1$d</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -80,6 +80,11 @@
         <item quantity="one">Se omitió %1$d app que no está instalada.</item>
         <item quantity="many">Se omitieron %1$d apps que no están instaladas.</item>
         <item quantity="other">Se omitieron %1$d apps que no están instaladas.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">Se omitió %1$d acceso directo no disponible.</item>
+        <item quantity="many">Se omitieron %1$d accesos directos no disponibles.</item>
+        <item quantity="other">Se omitieron %1$d accesos directos no disponibles.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">Puede que tengas que volver a configurar %1$d widget.</item>
