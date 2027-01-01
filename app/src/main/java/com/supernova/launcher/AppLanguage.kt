@@ -3,17 +3,22 @@ package com.supernova.launcher
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
+import android.provider.Settings
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import java.util.Locale
 
 // Super Launcher's own language, apart from the phone's (#462): Settings >
-// Language on Android 12 and older, where the phone has no per-app
-// language. AppCompat stores the choice (autoStoreLocales in the manifest)
+// Language when the phone has no per-app language screen.
+// AppCompat stores the choice (autoStoreLocales in the manifest)
 // and puts it into its activities; after an upgrade to 13 it hands it to
 // Android, which keeps it from then on.
 object AppLanguage {
@@ -26,18 +31,22 @@ object AppLanguage {
     // the same entry. Each is named in itself, for someone who can't read
     // the language the app shows now. AppLanguageTest holds this to res.
     val LANGUAGES = listOf(
+        Language("cs", "Čeština"),
         Language("de", "Deutsch"),
         Language("en-US", "English"),
         Language("es", "Español"),
         Language("fr", "Français"),
         Language("it", "Italiano"),
+        Language("hu", "Magyar"),
+        Language("nl", "Nederlands"),
         Language("pl", "Polski"),
         Language("pt-BR", "Português (Brasil)"),
         Language("tr", "Türkçe"),
         Language("el", "Ελληνικά"),
         Language("ru", "Русский"),
         Language("ja", "日本語"),
-        Language("zh-CN", "简体中文")
+        Language("zh-CN", "简体中文"),
+        Language("zh-TW", "繁體中文")
     )
 
     // The language picked, as a BCP 47 tag, or null to follow the phone.
@@ -49,9 +58,18 @@ object AppLanguage {
     // (en-GB picked in the phone's settings is English); -1 for none.
     fun indexOf(tag: String?, languages: List<Language> = LANGUAGES): Int {
         if (tag.isNullOrEmpty()) return -1
-        val language = Locale.forLanguageTag(tag).language
+        val locale = Locale.forLanguageTag(tag)
+        val language = locale.language
         return languages.indexOfFirst { it.tag.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }
+            ?: languages.indexOfFirst { it.tag == "zh-TW" && locale.isTraditionalChinese() }.takeIf { it >= 0 }
             ?: languages.indexOfFirst { Locale.forLanguageTag(it.tag).language == language }
+    }
+
+    // Android can include a script or a region in a Chinese locale tag.
+    private fun Locale.isTraditionalChinese(): Boolean = language == "zh" && when (script) {
+        "Hant" -> true
+        "" -> country in setOf("TW", "HK", "MO")
+        else -> false
     }
 
     // The name a tag is shown by: its own name when Super Launcher ships it,
@@ -61,11 +79,6 @@ object AppLanguage {
         val locale = Locale.forLanguageTag(tag)
         return locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
     }
-
-    // Settings offers the choice on Android 12 and older only: 13 and
-    // later have it in the phone's own app settings (App language), from
-    // the generated locale config.
-    val offered: Boolean get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
     // Puts Super Launcher in `tag`, or back on the phone's language for null.
     // AppCompat makes every open screen again in it.
@@ -141,4 +154,25 @@ object AppLanguage {
         fontScale = 0f
         setLocales(LocaleList.forLanguageTags(tags))
     }
+}
+
+internal object LanguageSettings {
+    // Some Android 13+ builds omit or disable the per-app language screen.
+    // Check this package's settings route, since availability varies by ROM.
+    fun offered(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        val uri = Uri.fromParts("package", context.packageName, null)
+        val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS, uri)
+        val flags = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+        return needsPicker(context, context.packageManager.queryIntentActivities(intent, flags))
+    }
+
+    internal fun needsPicker(context: Context, handlers: List<ResolveInfo>): Boolean =
+        handlers.none { result ->
+            val activity = result.activityInfo
+            val permission = activity.permission
+            val allowed = permission == null ||
+                context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+            activity.exported && allowed
+        }
 }

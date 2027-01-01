@@ -46,10 +46,12 @@ import com.supernova.launcher.data.LauncherPrefs
 import com.supernova.launcher.data.LauncherRepository
 import com.supernova.launcher.data.PausedApps
 import com.supernova.launcher.data.Pref
+import com.supernova.launcher.data.PrefWrite
 import com.supernova.launcher.data.PrefSpec
 import com.supernova.launcher.data.PrivateSpace
 import com.supernova.launcher.data.TabFolders
 import com.supernova.launcher.data.WorkspaceGeometry
+import com.supernova.launcher.data.GalleryIconCodec
 import com.supernova.launcher.data.imports.BackupFiles
 import com.supernova.launcher.data.imports.LayoutConverter
 import com.supernova.launcher.data.imports.PickedBackup
@@ -172,10 +174,25 @@ class LauncherViewModel(
     // need more than their own key written keep a function of their own.
     fun <T : Any> set(spec: PrefSpec<T>, value: T) = persist { preferences.set(spec, value) }
 
+    // OK commits both orientations together, even if Settings closes while
+    // DataStore is still processing an earlier write (#760).
+    fun setDrawerGrid(rows: Int, columns: Int, rowsLand: Int, columnsLand: Int) = persist {
+        withContext(kotlinx.coroutines.NonCancellable) {
+            preferences.setAll(
+                listOf(
+                    PrefWrite(Pref.drawerRows, rows),
+                    PrefWrite(Pref.drawerColumns, columns),
+                    PrefWrite(Pref.drawerRowsLand, rowsLand),
+                    PrefWrite(Pref.drawerColumnsLand, columnsLand)
+                )
+            )
+        }
+    }
+
     // Several settings in one write (the first run's looks). With replant,
     // the planted first-run layout is built again for the grid they set; not
     // once the first run is done, as a restored backup marks it.
-    fun setAll(writes: List<com.supernova.launcher.data.PrefWrite<*>>, replant: Boolean = false) = persist {
+    fun setAll(writes: List<PrefWrite<*>>, replant: Boolean = false) = persist {
         preferences.setAll(writes)
         if (replant && !preferences.onboardingDone()) {
             val prefs = preferences.snapshot()
@@ -709,7 +726,7 @@ class LauncherViewModel(
     private fun themedIconSignature(prefs: com.supernova.launcher.data.LauncherPrefs): String {
         val night = isNightMode(prefs)
         return "${prefs.themedIcons}|${prefs.themedIconsAutogen}|${prefs.paletteSource}|${prefs.paletteSeed}|" +
-            "${prefs.accentColor}|${prefs.themeMode}|$night"
+            "${prefs.accentColor}|${prefs.customAccentColor}|${prefs.themeMode}|$night"
     }
 
     // The launcher's own dark or light, Schedule's and Auto's windows
@@ -772,7 +789,7 @@ class LauncherViewModel(
             com.supernova.launcher.ui.theme.ThemedColors.inMode(app, night),
             prefs.paletteSource,
             prefs.paletteSeed,
-            fallbackSeed = com.supernova.launcher.ui.theme.ThemeEngine.accentColor(app, prefs.accentColor)
+            fallbackSeed = com.supernova.launcher.ui.theme.ThemeEngine.accentColor(app, prefs)
         )
         val themed = com.supernova.launcher.ui.theme.ThemedColors
         return themed.plate(night).of(palette) to themed.glyph(night).of(palette)
@@ -977,9 +994,21 @@ class LauncherViewModel(
         }
     }
 
-    fun moveItemToDock(itemId: String, rank: Int) {
-        val dockCount = state.value.prefs.dockCount
-        persist { repository.moveItemToDock(itemId, rank, dockCount) }
+    fun moveItemToDock(itemId: String, rank: Int) = persist {
+        repository.moveItemToDock(itemId, rank, state.value.prefs.dockCount)
+    }
+
+    fun insertIntoFullDock(item: LauncherItem, members: List<LauncherItem>, rank: Int) = persist {
+        val prefs = state.value.prefs
+        repository.insertIntoFullDock(item, members, rank, prefs.dockCount, prefs.dockPages)
+    }
+
+    fun newDockFolder(group: DrawerGroup, apps: List<LaunchableApp>): Pair<LauncherItem, List<LauncherItem>> =
+        repository.newDockFolder(group, folderCopy(group, apps))
+
+    fun removeDockPage(page: Int, numbers: Map<Int, Int>) = persist {
+        val prefs = state.value.prefs
+        repository.removeDockPage(page, prefs.dockCount, prefs.dockPages, numbers)
     }
 
     fun mergeIntoDock(item: LauncherItem, rank: Int) = persist { repository.mergeIntoDock(item, rank) }
@@ -998,24 +1027,10 @@ class LauncherViewModel(
     fun reorderFolder(folderId: String, orderedIds: List<String>) =
         persist { repository.reorderFolder(folderId, orderedIds) }
 
-    fun addWidget(
-        page: Int,
-        cellX: Int,
-        cellY: Int,
-        appWidgetId: Int,
-        provider: String,
-        label: String,
-        spanX: Int,
-        spanY: Int,
-        displace: List<WorkspaceGeometry.ReorderMove> = emptyList(),
-        userSerial: Long = 0L
-    ) {
+    fun addWidget(widget: LauncherItem, displace: List<WorkspaceGeometry.ReorderMove>) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            repository.addWidget(
-                page, cellX, cellY, prefs.gridCols, prefs.gridRows, appWidgetId, provider, label, spanX, spanY,
-                displace, userSerial
-            )
+            repository.addWidget(widget, prefs.gridCols, prefs.gridRows, displace, prefs.dockCount)
         }
     }
 
@@ -1060,7 +1075,8 @@ class LauncherViewModel(
     ) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            if (repository.resizeWidget(itemId, rect, prefs.gridCols, prefs.gridRows)) onSaved() else onRefused()
+            val saved = repository.resizeWidget(itemId, rect, prefs.gridCols, prefs.gridRows, prefs.dockCount)
+            if (saved) onSaved() else onRefused()
         }
     }
 
@@ -1098,6 +1114,19 @@ class LauncherViewModel(
     // Rewrites one context's slice of the labelConfig document. The transform
     // sees the stored override (values kept while switched off); an all-null
     // or switched-off one inherits the desktop labels.
+    fun setLabelFont(context: LabelContext, key: String) {
+        if (context != LabelContext.DESKTOP) {
+            updateLabelOverride(context) { it.copy(font = key) }
+            return
+        }
+        val builtIn = LabelFont.entries.firstOrNull { it.name == key }
+        val config = LabelConfig.decode(state.value.prefs.labelConfig)
+        setAll(listOf(
+            PrefWrite(Pref.labelFont, builtIn ?: LabelFont.CUSTOM),
+            PrefWrite(Pref.labelConfig, config.copy(desktopFont = key.takeIf { builtIn == null }).encode())
+        ))
+    }
+
     fun updateLabelOverride(context: LabelContext, transform: (LabelOverride) -> LabelOverride) {
         val prefs = state.value.prefs
         val config = LabelConfig.decode(prefs.labelConfig)
@@ -1146,7 +1175,8 @@ class LauncherViewModel(
     fun restoreItems(items: List<LauncherItem>) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            repository.restoreItems(items, prefs.gridCols, prefs.gridRows, prefs.dockCount * prefs.dockPages.coerceAtLeast(1))
+            val slots = prefs.dockCount * prefs.dockPages.coerceAtLeast(1)
+            repository.restoreItems(items, prefs.gridCols, prefs.gridRows, slots, prefs.dockCount)
         }
     }
 
@@ -1738,11 +1768,13 @@ class LauncherViewModel(
     fun createGroup(
         name: String,
         type: DrawerGroupType = DrawerGroupType.TAB,
-        keepInMain: Boolean = false
+        keepInMain: Boolean = false,
+        initialApp: LaunchableApp? = null
     ): DrawerGroup? {
         val clean = groupName(name)
         if (clean.isEmpty()) return null
-        val group = DrawerGroup(clean, emptySet(), type = type, keepInMain = keepInMain, id = DrawerGroup.newId())
+        val members = initialApp?.let { setOf(hiddenKey(it)) }.orEmpty()
+        val group = DrawerGroup(clean, members, type = type, keepInMain = keepInMain, id = DrawerGroup.newId())
         viewModelScope.launch { preferences.saveDrawerGroup(group) }
         return group
     }
@@ -1837,14 +1869,12 @@ class LauncherViewModel(
 
     fun addPageFirst() = persist { repository.addPageFirst() }
 
-    fun removePage(page: Int, onRemoved: (() -> Unit)? = null) {
+    fun removePage(page: Int, onRemoved: (() -> Unit)? = null) =
         viewModelScope.launch { if (repository.removePage(page)) onRemoved?.invoke() }
-    }
 
     // A page with its content (#215); onRemoved hears what went, for Undo.
-    fun removePageWithItems(page: Int, onRemoved: (com.supernova.launcher.data.RemovedPage) -> Unit) {
+    fun removePageWithItems(page: Int, onRemoved: (com.supernova.launcher.data.RemovedPage) -> Unit) =
         viewModelScope.launch { repository.removePageWithItems(page)?.let(onRemoved) }
-    }
 
     fun restorePage(removed: com.supernova.launcher.data.RemovedPage) =
         persist { repository.restorePage(removed) }
@@ -1969,38 +1999,33 @@ class LauncherViewModel(
             is PickedBackup.Own -> repository.importBackup(
                 picked.json, ::isInstalled, widgetBoundCheck(), preview = preview
             )
-            is PickedBackup.Other -> repository.importLayout(
-                onThisPhone(picked.layout),
-                preferences.snapshot(),
-                LayoutConverter.Phone(
-                    activityFor = catalog::launchActivity,
-                    appName = appNames(),
-                    encodeIcon = { bytes ->
-                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            ?.let(com.supernova.launcher.data.GalleryIconCodec::encode)
-                    },
-                    widgetName = ::widgetName,
-                    widgetPadding = ::defaultWidgetPadding,
-                    actionLabel = {
-                        getApplication<Application>().getString(com.supernova.launcher.ui.settings.EnumLabels.of(it))
-                    },
-                    installed = ::isInstalled,
-                    groupNames = importGroupNames()
-                ),
-                widgetBoundCheck(),
-                preview = preview
-            )
+            is PickedBackup.Other -> importOther(picked.layout, preview)
         }
 
-    // Another launcher's layout as this phone has it: its palette colours
-    // the colours they are here, an icon pack it doesn't have left out.
-    private fun onThisPhone(
-        layout: com.supernova.launcher.data.imports.ForeignLayout
-    ): com.supernova.launcher.data.imports.ForeignLayout {
+    private suspend fun importOther(
+        layout: com.supernova.launcher.data.imports.ForeignLayout,
+        preview: Boolean
+    ): LauncherRepository.ImportResult {
         val app = getApplication<Application>()
-        val packs = app.appGraph.iconPacks.availablePacks().map { it.packageName }.toSet()
+        val icons = app.appGraph.iconPacks
+        val packs = icons.availablePacks().map { it.packageName }.toSet()
         val resolved = com.supernova.launcher.data.imports.PhonePalette.applied(app, layout)
-        return resolved.copy(iconLook = resolved.iconLook?.withPacks { it in packs })
+        val phone = LayoutConverter.Phone(
+            activityFor = catalog::launchActivity,
+            appName = appNames(),
+            encodeIcon = { GalleryIconCodec.encodeBackup(it) },
+            encodeAdaptiveIcon = GalleryIconCodec::encodeBackup,
+            hasPackDrawable = { pkg, name -> pkg in packs && icons.drawable(pkg, name) != null },
+            widgetName = ::widgetName,
+            widgetPadding = ::defaultWidgetPadding,
+            actionLabel = { app.getString(com.supernova.launcher.ui.settings.EnumLabels.of(it)) },
+            installed = ::isInstalled,
+            groupNames = importGroupNames()
+        )
+        return repository.importLayout(
+            resolved.copy(iconLook = resolved.iconLook?.withPacks { it in packs }),
+            preferences.snapshot(), phone, widgetBoundCheck(), preview = preview
+        )
     }
 
     // Installed apps' names, for imported icons that come with none (#610):

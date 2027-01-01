@@ -3,7 +3,10 @@
      sizes and their paddings and margins from here rather than inline
      numbers, so sibling screens agree. -->
 <resources>
+    <dimen name="search_overlay_icon">22dp</dimen>
+    <dimen name="search_window_radius">28dp</dimen>
     <dimen name="search_result_icon">40dp</dimen>
+    <dimen name="feed_contact_icon">48dp</dimen>
 
     <!-- Text: six steps. -->
     <dimen name="text_caption">12sp</dimen>
@@ -41,6 +44,7 @@
 
     <!-- The smallest comfortable touch target. -->
     <dimen name="touch_min">48dp</dimen>
+    <dimen name="folder_footer_height">42dp</dimen>
     <!-- The folder icon in the Move to drawer dialog. -->
     <dimen name="move_folder_icon">40dp</dimen>
 </resources>

@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.supernova.launcher.ui.theme.ThemeEngine
-import com.supernova.launcher.ui.theme.AccentColor
 
 // Handles "add to home screen" requests from other apps. The system routes
 // these here only while Super Launcher is the default launcher.

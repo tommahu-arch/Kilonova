@@ -11,7 +11,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.supernova.launcher.ui.theme.ThemeEngine
-import com.supernova.launcher.ui.theme.AccentColor
 
 // The "Apply" button inside an icon pack's own app. Every pack dashboard ships
 // one per launcher it knows about, firing an action at that launcher with the

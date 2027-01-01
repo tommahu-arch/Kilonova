@@ -56,7 +56,7 @@
     </plurals>
     <string name="no_room_on_page">Δεν υπάρχει χώρος σε αυτή τη σελίδα</string>
     <string name="no_room_anywhere">Δεν υπάρχει χώρος σε καμία σελίδα</string>
-    <string name="widget_not_in_dock">Τα γραφικά στοιχεία δεν μπορούν να τοποθετηθούν στη γραμμή Dock</string>
+    <string name="widget_not_in_dock">Αυτό το γραφικό στοιχείο δεν χωράει στο dock</string>
     <string name="shortcut_not_in_dock">Προσθέστε το πρώτα στην αρχική οθόνη και έπειτα μετακινήστε το στο Dock</string>
     <string name="added_to_page">Προστέθηκε στη σελίδα %1$d</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -83,6 +83,10 @@
     <plurals name="backup_dropped_apps">
         <item quantity="one">Παραλείφθηκε %1$d εφαρμογή που λείπει.</item>
         <item quantity="other">Παραλείφθηκαν %1$d εφαρμογές που λείπουν.</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="one">Παραλείφθηκε %1$d μη διαθέσιμη συντόμευση.</item>
+        <item quantity="other">Παραλείφθηκαν %1$d μη διαθέσιμες συντομεύσεις.</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="one">%1$d γραφικό στοιχείο ενδέχεται να χρειάζεται ξανά ρύθμιση.</item>
@@ -610,7 +614,6 @@
     <string name="about_no_browser">Καμία εφαρμογή δεν ανοίγει συνδέσμους</string>
     <string name="about_source">Πηγαίος κώδικας</string>
     <string name="about_privacy">Πολιτική απορρήτου</string>
-    <string name="about_privacy_summary">Δεν συλλέγονται δεδομένα</string>
     <string name="crash_log">Αρχείο καταγραφής σφαλμάτων</string>
     <string name="crash_log_none">Δεν έχουν καταγραφεί σφάλματα</string>
     <plurals name="crash_log_count">
@@ -629,7 +632,6 @@
     <string name="crash_log_clear">Εκκαθάριση</string>
     <string name="crash_log_subject">Αρχείο καταγραφής σφαλμάτων Kilonova</string>
     <string name="crash_log_share_failed">Δεν ήταν δυνατή η κοινοποίηση του αρχείου καταγραφής: %1$s</string>
-    <string name="about_license_text">Το Kilonova είναι ελεύθερο λογισμικό, που κυκλοφορεί υπό την άδεια GNU Affero General Public License v3.0. Μπορείτε να το αναδιανείμετε και να το τροποποιήσετε σύμφωνα με τους όρους αυτής της άδειας· παρέχεται χωρίς καμία εγγύηση. Το πλήρες κείμενο περιλαμβάνεται στο αρχείο LICENSE του αποθετηρίου πηγαίου κώδικα.</string>
     <string name="section_home_subtitle">Πλέγμα, εικονίδια, ετικέτες και σελίδες</string>
     <string name="section_dock_subtitle">Εικονίδια, φόντο και σελίδες</string>
     <string name="section_drawer_subtitle">Διάταξη, στυλ και ομάδες</string>
@@ -1127,7 +1129,6 @@
     <string name="onboarding_import_lead">Έρχεστε από άλλη εφαρμογή εκκίνησης;</string>
     <!-- Keep the u tags: they underline it as a link. -->
     <string name="onboarding_import_action"><u>Εισαγωγή των ρυθμίσεών σας</u></string>
-    <string name="onboarding_privacy_line">Το Kilonova δεν συλλέγει δεδομένα.</string>
     <string name="onboarding_privacy_link"><u>Πολιτική απορρήτου</u></string>
     <string name="onboarding_previous">Προηγούμενο</string>
     <string name="onboarding_skip">Παράλειψη</string>

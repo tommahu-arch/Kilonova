@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.supernova.launcher.R
+import com.supernova.launcher.data.imports.BackupFiles
 import com.supernova.launcher.data.imports.PickedBackup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -31,11 +32,9 @@ import java.io.File
 class BackupTransfer(
     private val activity: ComponentActivity,
     private val viewModel: () -> LauncherViewModel,
-    // Once a backup has been restored, seen through like the restore itself:
-    // what has to land with it even if the screen goes.
-    private val onRestored: suspend () -> Unit = {},
-    // After a backup has been restored, with the activity still alive.
-    private val onImported: () -> Unit = {}
+    // Settings can offer notification access when the imported preferences
+    // enable badges. Onboarding has its own Home role prompt to finish.
+    private val onImported: (importedBadges: Boolean) -> Unit
 ) {
     // The Backup location folder, as a place for a file picker to open in.
     private fun folderHint(): Uri? = runCatching {
@@ -105,8 +104,7 @@ class BackupTransfer(
                 runCatching {
                     val payload = viewModel().exportBackup()
                     withContext(Dispatchers.IO) {
-                        val stream = checkNotNull(app.contentResolver.openOutputStream(uri)) { "can't open the file" }
-                        stream.bufferedWriter().use { it.write(payload) }
+                        BackupFiles.write(app, uri, payload)
                     }
                 }
             }
@@ -172,12 +170,14 @@ class BackupTransfer(
         activity.lifecycleScope.launch {
             val outcome = withContext(NonCancellable) {
                 runCatching {
-                    viewModel().importPicked(picked).also { onRestored() }
+                    viewModel().importPicked(picked)
                 }
             }
             outcome.onSuccess { result ->
                 Toast.makeText(app, result.summary(app.resources), Toast.LENGTH_LONG).show()
-                if (!activity.isDestroyed) onImported()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    onImported(picked is PickedBackup.Other && picked.layout.homePrefs?.badges?.enabled == true)
+                }
             }.onFailure {
                 Toast.makeText(
                     app, app.getString(R.string.backup_import_failed, it.reason(app)), Toast.LENGTH_LONG

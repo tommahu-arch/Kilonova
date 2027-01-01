@@ -18,6 +18,7 @@ import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
 import com.supernova.launcher.ui.PopupMenuStyle
+import com.supernova.launcher.ui.PopupShortcutMode
 import com.supernova.launcher.ui.ScrollEffect
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
@@ -225,15 +226,11 @@ data class LauncherPrefs(
     // 0 is off, the default. Only offered on a One UI model that blurs
     // behind views (SamsungBlur).
     val dockBgBlur: Int = 0,
-    // Dock background runs flush to the window's bottom edge (no side or
-    // bottom margins, square bottom corners), meeting the transparent nav
-    // bar the way a draw-behind-navigation option reads. The window
-    // itself is not edge-to-edge, so this is visual, not literal.
+    // A dock extending behind navigation follows the screen's bottom
+    // corners and keeps the chosen radius at the top.
     val dockBgBehindNav: Boolean = false,
-    // The dock background's "Padding": on, the background slab is inset from
-    // the screen edges; off, it spans the full width and sits flush on the
-    // navigation bar (square bottom corners), without reaching under it -
-    // that is what dockBgBehindNav adds on top. Off by default.
+    // Above navigation, the background can be inset or span the full
+    // width. Both use the chosen radius on all four corners.
     val dockBgPadding: Boolean = false,
     // Off by default: dock icons go unlabelled.
     val dockLabels: Boolean = false,
@@ -452,6 +449,8 @@ data class LauncherPrefs(
     val themeScheduleStart: Int = 1140,
     val themeScheduleEnd: Int = 420,
     val accentColor: AccentColor = AccentColor.BLUE,
+    // Remember the last custom RGB even while a preset is selected.
+    val customAccentColor: Int = android.graphics.Color.WHITE,
     // "" = follow the theme; else #AARRGGBB.
     val drawerBgColor: String = "",
     val folderBgColor: String = "",
@@ -537,8 +536,10 @@ data class LauncherPrefs(
     val searchBarWidgetId: Int = 0,
     val searchBarWidgetProvider: String = "",
     // Which alternate-target chips the results row offers, in order
-    // (SearchChip names); "" = the built-in four, "NONE" = no row.
+    // (SearchChip names); "" = the built-in four, "NONE" = no presets.
     val searchChips: String = "",
+    // User-defined targets, including unchecked ones, as a JSON list.
+    val customSearchChips: String = "",
     // Pressing home while already on the default page opens search. Kept for
     // compat: homeButtonAction supersedes it ("" derives from this flag).
     val homeSearch: Boolean = false,
@@ -555,6 +556,11 @@ data class LauncherPrefs(
     // Desktop/drawer search bar configuration as one JSON document (see
     // ui/SearchBarConfig); "" = defaults (no desktop bar, local drawer filter).
     val searchBarConfig: String = "",
+    // Old stores and backups only have the switch. Keep shortcuts hidden
+    // for anyone who switched them off before the three-way choice.
+    val popupShortcuts: Boolean = true,
+    val popupShortcutMode: PopupShortcutMode =
+        if (popupShortcuts) PopupShortcutMode.MINIMISED else PopupShortcutMode.HIDE,
     // Notification title/text lines at the top of the item popup menu.
     val popupNotifications: Boolean = true,
     // Kilonova: how many of them show at once; the rest refill swiped ones.
@@ -587,10 +593,9 @@ data class LauncherPrefs(
     // App-launch transition style (ui/LaunchAnimation name). REVEAL is the
     // pre-phase-6 clip-reveal behavior; Adaptive icon is the default.
     val launchAnimation: LaunchAnimation = LaunchAnimation.ADAPTIVE_ICON,
-    // System chrome: status bar hidden on the launcher, forced icon tint
-    // (ui/StatusBarIcons name; AUTO follows the theme), nav bar transparency.
     val hideStatusBar: Boolean = false,
-    val darkStatusIcons: StatusBarIcons = StatusBarIcons.AUTO,
+    // The default is Automatic. The stored name AUTO means Follow theme.
+    val darkStatusIcons: StatusBarIcons = StatusBarIcons.WALLPAPER,
     val transparentNav: Boolean = true,
     // Nav bar button tint (ui/NavBarButtons); AUTO follows the theme.
     val navBarButtons: NavBarButtons = NavBarButtons.AUTO,
@@ -840,7 +845,7 @@ data class LaunchableApp(
     val userSerial: Long = 0L,
     val installTime: Long = 0L,
     // When the package was last installed or updated (equal to installTime
-    // for one never updated): search's New/Updated tab.
+    // for one never updated): search's Latest tab.
     val updateTime: Long = 0L,
     // Resolved from the app's override so list surfaces can honor it.
     val hideLabel: Boolean = false,

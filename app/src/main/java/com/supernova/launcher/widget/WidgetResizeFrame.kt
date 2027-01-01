@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
 import com.supernova.launcher.data.WorkspaceGeometry
+import com.supernova.launcher.ui.DockBar
 import com.supernova.launcher.ui.WorkspaceCanvas
 import com.supernova.launcher.ui.cellSize
 import kotlin.math.roundToInt
@@ -40,6 +41,10 @@ class WidgetResizeFrame(
     private val units: Int = 1,
     private val onCommit: (cellX: Int, cellY: Int, spanX: Int, spanY: Int) -> Unit
 ) : View(context) {
+
+    private var verticalDock = false
+    var inDock = false
+        private set
 
     enum class Press { EDGE, WIDGET, OUTSIDE }
 
@@ -103,6 +108,8 @@ class WidgetResizeFrame(
     // False if the view isn't a widget laid out in cells.
     fun anchor(widgetView: View): Boolean {
         val cells = widgetView.layoutParams as? WorkspaceCanvas.WidgetParams ?: return false
+        inDock = (widgetView.parent as? WorkspaceCanvas)?.dockRow == true
+        verticalDock = inDock && (widgetView.parent.parent as? DockBar)?.vertical == true
         this.widgetView = widgetView
         if (dragging) {
             placeWidget()
@@ -134,8 +141,8 @@ class WidgetResizeFrame(
         val y = (rawY - screenLocation[1]) / dragScale
         val band = grabBand / dragScale
         val inBand = within(x, width, band) && within(y, height, band)
-        val edgeX = if (inBand) edgeOf(x, width, band) else 0
-        val edgeY = if (inBand) edgeOf(y, height, band) else 0
+        val edgeX = if (inBand && !verticalDock) edgeOf(x, width, band) else 0
+        val edgeY = if (inBand && (!inDock || verticalDock)) edgeOf(y, height, band) else 0
         dragLeft = edgeX < 0
         dragRight = edgeX > 0
         dragTop = edgeY < 0
@@ -196,8 +203,11 @@ class WidgetResizeFrame(
             8f * resources.displayMetrics.density, 8f * resources.displayMetrics.density,
             outlinePaint
         )
-        canvas.drawCircle(inset, height / 2f, handleRadius, handlePaint)
-        canvas.drawCircle(width - inset, height / 2f, handleRadius, handlePaint)
+        if (!verticalDock) {
+            canvas.drawCircle(inset, height / 2f, handleRadius, handlePaint)
+            canvas.drawCircle(width - inset, height / 2f, handleRadius, handlePaint)
+        }
+        if (inDock && !verticalDock) return
         canvas.drawCircle(width / 2f, inset, handleRadius, handlePaint)
         canvas.drawCircle(width / 2f, height - inset, handleRadius, handlePaint)
     }

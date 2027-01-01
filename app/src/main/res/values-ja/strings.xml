@@ -56,7 +56,7 @@
     </plurals>
     <string name="no_room_on_page">このページに空きがありません</string>
     <string name="no_room_anywhere">どのページにも空きがありません</string>
-    <string name="widget_not_in_dock">ウィジェットはドックに配置できません</string>
+    <string name="widget_not_in_dock">このウィジェットはドックに収まりません</string>
     <string name="shortcut_not_in_dock">先にホーム画面に追加してから、ドックに移動してください</string>
     <string name="added_to_page">%1$dページ目に追加しました</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -80,6 +80,9 @@
     </plurals>
     <plurals name="backup_dropped_apps">
         <item quantity="other">見つからないアプリ%1$d個をスキップしました。</item>
+    </plurals>
+    <plurals name="backup_skipped_shortcuts">
+        <item quantity="other">利用できないショートカットを%1$d件スキップしました。</item>
     </plurals>
     <plurals name="backup_widgets_rebind">
         <item quantity="other">%1$d個のウィジェットは再設定が必要になる場合があります。</item>
@@ -438,7 +441,7 @@
     <string name="auto_backups_latest">最新: %1$s</string>
     <string name="restore_backup_q">このバックアップを復元しますか？</string>
     <string name="import_confirm_own">ホーム画面とすべての設定が、バックアップの内容に置き換わります。現在の状態は事前に「自動バックアップ」に保存されます。</string>
-    <string name="import_confirm_other_look">ホーム画面が、他のランチャーのバックアップのレイアウトに置き換わります。グリッド、フォルダの外観、アイコンサイズ、ラベル、アイコンパックも引き継がれます。その他の設定は変わりません。現在の状態は事前に「自動バックアップ」に保存されます。</string>
+    <string name="import_confirm_other_look">ホーム画面が置き換わります。バックアップの内容に応じて、メインページ、グリッド、余白、フォルダ、アイコンとラベル、アイコンパック、スクロール、アプリドロワーのアニメーション、ジェスチャー、ホームボタンの動作、通知バッジも変更されます。現在の設定は事前に「自動バックアップ」に保存されます。</string>
     <string name="restore">復元</string>
     <string name="settings_section_backup">バックアップ</string>
     <string name="back">戻る</string>
@@ -623,7 +626,6 @@
     <string name="about_no_browser">リンクを開けるアプリがありません</string>
     <string name="about_source">ソースコード</string>
     <string name="about_privacy">プライバシーポリシー</string>
-    <string name="about_privacy_summary">データは収集されません</string>
     <string name="crash_log">クラッシュログ</string>
     <string name="crash_log_none">クラッシュの記録はありません</string>
     <plurals name="crash_log_count">
@@ -640,7 +642,6 @@
     <string name="crash_log_clear">消去</string>
     <string name="crash_log_subject">Kilonovaのクラッシュログ</string>
     <string name="crash_log_share_failed">クラッシュログを共有できませんでした: %1$s</string>
-    <string name="about_license_text">Kilonovaは、GNU Affero General Public License v3.0の下で公開されているフリーソフトウェアです。このライセンスの条件に従って再配布および改変できます。本ソフトウェアは無保証です。ライセンスの全文は、ソースリポジトリのLICENSEファイルに含まれています。</string>
     <string name="section_home_subtitle">グリッド、アイコン、ラベル、ページ</string>
     <string name="section_dock_subtitle">アイコン、背景、ページ</string>
     <string name="section_drawer_subtitle">レイアウト、スタイル、グループ</string>
@@ -924,12 +925,12 @@
     <!-- The switch for the apps the empty search window suggests: the recent apps row, or with the Window style the three tabs below. -->
     <string name="search_suggested_apps">おすすめのアプリ</string>
     <!-- "Window" is the Search window style option (search_window_window). -->
-    <string name="search_suggested_apps_summary">最近使ったアプリを表示します。「ウィンドウ」スタイルでは「よく使う」「最近」「新着・更新」のタブを表示します</string>
+    <string name="search_suggested_apps_summary">最近使ったアプリを表示します。「ウィンドウ」スタイルでは「よく使う」「最近」「最新」のタブを表示します</string>
     <!-- The tabs over the apps in the empty search window (Window style); shown in capitals. -->
     <string name="search_tab_frequent">よく使う</string>
     <string name="search_tab_recent">最近</string>
     <!-- Apps installed or updated lately. -->
-    <string name="search_tab_new_updated">新着・更新</string>
+    <string name="search_tab_new_updated">最新</string>
     <string name="search_bar_chips">ボタン</string>
     <string name="search_bar_chip_voice">音声検索</string>
     <string name="search_bar_chip_assistant">アシスタント</string>
@@ -1151,7 +1152,6 @@
     <string name="onboarding_import_lead">他のランチャーから乗り換えますか？</string>
     <!-- Keep the u tags: they underline it as a link. -->
     <string name="onboarding_import_action"><u>設定をインポート</u></string>
-    <string name="onboarding_privacy_line">Kilonovaはデータを収集しません。</string>
     <string name="onboarding_privacy_link"><u>プライバシーポリシー</u></string>
     <string name="onboarding_previous">前へ</string>
     <string name="onboarding_skip">スキップ</string>

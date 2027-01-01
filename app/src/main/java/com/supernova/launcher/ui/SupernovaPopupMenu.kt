@@ -1,5 +1,6 @@
 package com.supernova.launcher.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -21,13 +22,16 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
 import com.supernova.launcher.R
 import com.supernova.launcher.data.SettingEnumSerializer
 import com.supernova.launcher.ui.theme.ResolvedSurface
@@ -36,7 +40,7 @@ import android.os.Build
 // The visible card stays between the system bars. Only its shadow gutter
 // can extend beyond those bounds (#647).
 internal class PopupMenuBounds(windowHeight: Int, insetTop: Int, insetBottom: Int, edge: Int, pad: Int) {
-    private val top = insetTop + edge
+    val top = insetTop + edge
     val bottom = windowHeight - insetBottom
     val maxWindowHeight = minOf(windowHeight, (bottom - top).coerceAtLeast(0) + 2 * pad)
 
@@ -203,7 +207,18 @@ class SupernovaPopupMenu(
     // sized to its content, so without this the window ends at the menu's edge
     // and clips the shadow away - which is what elevation on the window itself
     // has been doing all along.
-    private val shadowRoom = android.widget.FrameLayout(context).apply {
+    private val shadowRoom: android.widget.FrameLayout = object : android.widget.FrameLayout(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            // The fixed window extends past the card. Treat a down in that
+            // transparent space like an outside touch, before routing to children.
+            val outside = event.y < scroller.top || event.y >= scroller.bottom
+            if (fixedWindow && outside && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                dismiss()
+                return true
+            }
+            return super.dispatchTouchEvent(event)
+        }
+    }.apply {
         clipToPadding = false
         clipChildren = false
         setPadding(context.dp(SHADOW_PAD_DP), context.dp(SHADOW_PAD_DP), context.dp(SHADOW_PAD_DP), context.dp(SHADOW_PAD_DP))
@@ -238,6 +253,7 @@ class SupernovaPopupMenu(
         // (API 29+) just makes it explicit.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isTouchModal = false
         setOnDismissListener {
+            resize?.cancel()
             onDismiss?.invoke()
             returnFocus()
         }
@@ -344,7 +360,7 @@ class SupernovaPopupMenu(
         val icon = MenuIcon.Glyph(R.drawable.ic_menu_notification, NOTIFICATION_ICON_DP)
         // Kilonova: up to NOTIFICATION_MAX_LINES lines in a wider column.
         val row = buildRow(
-            notificationLabel(title, text), icon, sub = true, onClick,
+            notificationLabel(title, text), icon, sub = true, rowClick(onClick),
             lines = NOTIFICATION_MAX_LINES, textMaxDp = NOTIFICATION_TEXT_MAX_DP
         )
         addGroupRow(row, content)
@@ -416,25 +432,56 @@ class SupernovaPopupMenu(
         if (!hasRows) dismiss() else refit()
     }
 
-    // Where show() put the card, so a row taken out can shrink it in place.
-    private data class Placement(val left: Int, val top: Int, val height: Int, val above: Boolean, val maxHeight: Int)
+    // Resize from the original edge, even if the taller list had to move
+    // away from it to clear a system bar.
+    private data class Placement(val left: Int, val edgeY: Int, val above: Boolean, val bounds: PopupMenuBounds) {
+        fun cardTop(height: Int) = bounds.cardTop(if (above) edgeY - height else edgeY, height)
+    }
+
+    // WindowManager can move a popup separately from resizing its surface.
+    // For switchable menus keep the window still and animate only the card.
+    private var fixedWindow = false
+
+    private fun prepareFixedWindow(at: Placement, height: Int): Int {
+        popup.height = at.bounds.maxWindowHeight
+        sizeCard(at, height)
+        return at.bounds.top
+    }
+
+    private fun sizeCard(at: Placement, height: Int) {
+        val params = scroller.layoutParams as android.widget.FrameLayout.LayoutParams
+        params.topMargin = at.cardTop(height) - at.bounds.top
+        params.height = height
+        scroller.layoutParams = params
+    }
 
     private var placed: Placement? = null
 
-    private fun refit() {
-        val at = placed ?: return
-        if (!popup.isShowing) return
+    private var resize: ValueAnimator? = null
+
+    private fun refit(animate: Boolean = false) {
+        val at = placed
+        if (at == null || !popup.isShowing) return
+        resize?.cancel()
         val pad = context.dp(SHADOW_PAD_DP)
-        val root = popup.contentView
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(popup.width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(at.maxHeight, View.MeasureSpec.AT_MOST)
+        scroller.measure(
+            View.MeasureSpec.makeMeasureSpec(popup.width - 2 * pad, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(at.bounds.maxWindowHeight - 2 * pad, View.MeasureSpec.AT_MOST)
         )
-        val height = root.measuredHeight - pad * 2
-        val top = if (at.above) at.top + at.height - height else at.top
-        placed = at.copy(top = top, height = height)
-        popup.height = height + pad * 2
-        popup.update(at.left - pad, top - pad, popup.width, popup.height)
+        val target = scroller.measuredHeight
+        if (!fixedWindow) {
+            popup.update(at.left - pad, at.cardTop(target) - pad, popup.width, target + 2 * pad)
+        } else if (!animate || scroller.height == target) {
+            sizeCard(at, target)
+        } else {
+            // A second tap reverses from the current size, even mid-transition.
+            resize = ValueAnimator.ofInt(scroller.height, target).apply {
+                duration = (REFILL_MS * speed).toLong()
+                interpolator = Motion.OUT
+                addUpdateListener { sizeCard(at, it.animatedValue as Int) }
+                start()
+            }
+        }
     }
 
     // dimmed: greyed, for an action this item can't have. It still takes a
@@ -452,7 +499,7 @@ class SupernovaPopupMenu(
             if (dimmed) dim(button, listOf(button))
             places[button] = place
         } else {
-            val row = buildRow(label, MenuIcon.Glyph(icon), sub = false, onClick)
+            val row = buildRow(label, MenuIcon.Glyph(icon), sub = false, rowClick(onClick))
             if (dimmed) dim(row, row.children.toList())
             val next = places.entries.firstOrNull { it.value > place }?.key
             // At the end, unless rows that go after it are in already.
@@ -544,6 +591,63 @@ class SupernovaPopupMenu(
         return button
     }
 
+    // The last group. In Minimised mode, wait for the first tap before
+    // loading shortcut icons and wiring up drag, then reuse those rows.
+    fun <T> addShortcuts(mode: PopupShortcutMode, items: List<T>, add: (T) -> Unit) {
+        if (items.isEmpty() || mode == PopupShortcutMode.HIDE) return
+        if (mode == PopupShortcutMode.SHOW) return items.forEach(add)
+
+        fixedWindow = speed > 0f
+        val menu = disclosure(R.string.popup_expand_menu, R.drawable.ic_menu_actions)
+        menu.isVisible = false
+        content.addView(menu)
+        beginGroup(Group.SHORTCUT)
+        val shortcuts = disclosure(R.string.picker_tab_shortcuts, R.drawable.ic_menu_shortcuts)
+        addGroupRow(shortcuts, shortcutCard ?: content)
+        val group = shortcuts.parent as ViewGroup
+
+        fun expandShortcuts(expand: Boolean) {
+            // Include any notifications still present, and icon-only strips.
+            content.children.takeWhile { it !== menu }.forEach { it.isVisible = !expand }
+            menu.isVisible = expand
+            shortcuts.isVisible = !expand
+            val first = group.indexOfChild(shortcuts) + 1
+            if (expand && first == group.childCount) items.forEach(add)
+            for (i in first until group.childCount) group.getChildAt(i).isVisible = expand
+            scroller.scrollTo(0, 0)
+            refit(animate = true)
+            reveal(if (expand) menu else shortcuts)
+        }
+        shortcuts.setOnClickListener { expandShortcuts(true) }
+        menu.setOnClickListener { expandShortcuts(false) }
+    }
+
+    private fun disclosure(@StringRes label: Int, @DrawableRes icon: Int): LinearLayout {
+        val row = buildRow(context.getString(label), MenuIcon.Glyph(icon), sub = false, null)
+        row.minimumHeight = context.dp(ACTION_ICON_DP)
+        ViewCompat.setStateDescription(row, context.getString(R.string.a11y_collapsed))
+        (row.getChildAt(1).layoutParams as LinearLayout.LayoutParams).weight = 1f
+        val size = context.dp(MenuIcon.GLYPH_DP)
+        row.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_chevron_down)
+            imageTintList = ColorStateList.valueOf(subTextColor)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, size, size)
+        return row
+    }
+
+    private fun reveal(toggle: View) {
+        if (!popup.isShowing) return
+        if (screenReader) {
+            content.doOnPreDraw { if (toggle.isShown) focusForReader(toggle) }
+        }
+        if (speed <= 0f) return
+        content.animate().cancel()
+        content.alpha = 0f
+        content.animate().alpha(1f).setInterpolator(Motion.OUT)
+            .setDuration((REFILL_MS * speed).toLong()).start()
+    }
+
     // App shortcuts render with their own badged icon, untinted (the
     // caller's stand-in for one without, or the system's). A held
     // shortcut can be dragged out onto the home screen: onLongPress arms that
@@ -556,7 +660,7 @@ class SupernovaPopupMenu(
     ) {
         beginGroup(Group.SHORTCUT)
         val art = MenuIcon.Art(icon ?: context.packageManager.defaultActivityIcon)
-        val row = buildRow(label, art, sub = false, onClick)
+        val row = buildRow(label, art, sub = false, rowClick(onClick))
         if (onLongPress != null) {
             row.setOnLongClickListener { view ->
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -614,7 +718,8 @@ class SupernovaPopupMenu(
             return
         }
         row.background = GradientDrawable().apply { setColor((0x1F shl 24) or (textColor and 0xFFFFFF)) }
-        (row.layoutParams as LinearLayout.LayoutParams).topMargin = if (tiles.isNotEmpty()) context.dp(2) else 0
+        val spaced = tiles.isNotEmpty() && tiles.getChildAt(tiles.childCount - 1).isVisible
+        (row.layoutParams as LinearLayout.LayoutParams).topMargin = if (spaced) context.dp(2) else 0
         tiles.addView(row)
     }
 
@@ -681,6 +786,7 @@ class SupernovaPopupMenu(
         // what sits inside it.
         val cardWidth = root.measuredWidth - pad * 2
         val cardHeight = root.measuredHeight - pad * 2
+        content.minimumWidth = cardWidth
 
         val location = IntArray(2)
         anchor.getLocationInWindow(location)
@@ -700,6 +806,8 @@ class SupernovaPopupMenu(
         val above = bounds.bottom - anchorBottom < cardHeight + gap
         val preferredTop = if (above) location[1] - cardHeight - gap else anchorBottom + gap
         val cardTop = bounds.cardTop(preferredTop, cardHeight)
+        val at = Placement(cardLeft, if (above) cardTop + cardHeight else cardTop, above, bounds)
+        val windowTop = if (fixedWindow) prepareFixedWindow(at, cardHeight) else cardTop
         // The application window's token, never the anchor's own: a folder
         // card is itself a panel window, and the window manager refuses a
         // panel whose parent is another panel (BadTokenException on a member
@@ -719,12 +827,12 @@ class SupernovaPopupMenu(
         MenuMotion.show(
             popup,
             pivotX = pad + (originX - cardLeft).coerceIn(0f, cardWidth.toFloat()),
-            pivotY = pad + if (above) cardHeight.toFloat() else 0f,
+            pivotY = pad + (cardTop - windowTop) + if (above) cardHeight.toFloat() else 0f,
             speed = speed
         ) {
-            popup.showAtLocation(appWindow, Gravity.NO_GRAVITY, cardLeft - pad, cardTop - pad)
+            popup.showAtLocation(appWindow, Gravity.NO_GRAVITY, cardLeft - pad, windowTop - pad)
         }
-        placed = Placement(cardLeft, cardTop, cardHeight, above, bounds.maxWindowHeight)
+        placed = at
         // Once the window has its first layout: the screen reader's focus
         // goes to the first row, and leaves the item behind the menu.
         if (reader) {
@@ -776,7 +884,7 @@ class SupernovaPopupMenu(
         label: CharSequence,
         icon: MenuIcon,
         sub: Boolean,
-        onClick: () -> Unit,
+        onClick: View.OnClickListener?,
         lines: Int = 1,
         textMaxDp: Int = 220
     ): LinearLayout {
@@ -807,7 +915,7 @@ class SupernovaPopupMenu(
                     bottomMargin = context.dp(2)
                 }
             }
-            setOnClickListener(rowClick(onClick))
+            setOnClickListener(onClick)
         }
         row.addView(iconView)
         row.addView(

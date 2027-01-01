@@ -24,7 +24,7 @@ class AppDrawerAdapter(
     private val onLongPress: (View, LaunchableApp) -> Unit,
     private val onWebSearch: () -> Unit,
     // Tap on one of the "Search with" marks shown when nothing matched.
-    private val onChip: (com.supernova.launcher.search.SearchChip, String) -> Unit = { _, _ -> },
+    private val onChip: (com.supernova.launcher.search.SearchTarget, String) -> Unit = { _, _ -> },
     private val onFolderClick: (View, FolderEntry) -> Unit = { _, _ -> },
     // A folder long-pressed: its menu, and a drag that puts a copy on the
     // home screen.
@@ -488,7 +488,7 @@ class AppDrawerAdapter(
         return when (viewType) {
             TYPE_ROW -> RowHolder(rowBinding(inflater, parent))
             TYPE_MARKS_HEADER -> HeaderHolder(
-                android.widget.TextView(parent.context).apply {
+                FadingTextView(parent.context).apply {
                     setText(R.string.search_with)
                     setTextColor(parent.context.getColor(R.color.textSecondary))
                     val pad = (16 * resources.displayMetrics.density).toInt()
@@ -498,7 +498,7 @@ class AppDrawerAdapter(
                     )
                 }
             )
-            TYPE_WEB -> MarksHolder(FrequentAppsRowView(parent.context).apply {
+            TYPE_WEB -> MarksHolder(SearchMarksView(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )
@@ -729,12 +729,12 @@ class AppDrawerAdapter(
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            addView(android.widget.TextView(context).apply {
+            addView(FadingTextView(context).apply {
                 setTextColor(context.getColor(R.color.textSecondary))
                 gravity = android.view.Gravity.CENTER
             })
             // A text button in the accent, as dialogs' are.
-            addView(android.widget.TextView(context).apply {
+            addView(FadingTextView(context).apply {
                 setTextColor(com.supernova.launcher.ui.theme.CustomAccent.of(this))
                 textSize = EMPTY_BUTTON_SP
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -780,8 +780,8 @@ class AppDrawerAdapter(
         }
     }
 
-    inner class MarksHolder(
-        private val view: FrequentAppsRowView
+    private inner class MarksHolder(
+        private val view: SearchMarksView
     ) : RecyclerView.ViewHolder(view) {
         fun bind() {
             view.bindProviders(

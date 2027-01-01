@@ -11,7 +11,11 @@ import kotlin.math.sqrt
 // radius out of the display config, and for a window that doesn't reach that
 // corner of the screen (split screen, a pop-up window).
 data class ScreenCorners(val bottomLeft: Int, val bottomRight: Int, val topLeft: Int, val topRight: Int) {
-    val hasBottomCorners: Boolean get() = bottomLeft > 0 || bottomRight > 0
+    // Dock background, blur and clipping use [TL, TR, BR, BL]. Only the
+    // bottom corners meet the screen when the dock extends behind navigation.
+    fun dockRadii(radiusPx: Float, behindNav: Boolean): FloatArray =
+        if (behindNav) floatArrayOf(radiusPx, radiusPx, bottomRight.toFloat(), bottomLeft.toFloat())
+        else floatArrayOf(radiusPx, radiusPx, radiusPx, radiusPx)
 
     // GradientDrawable takes an x/y pair per corner, clockwise from top left.
     fun drawerRadii(fallbackPx: Float): FloatArray {

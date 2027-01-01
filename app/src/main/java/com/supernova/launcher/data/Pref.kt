@@ -25,6 +25,7 @@ import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
 import com.supernova.launcher.ui.PopupMenuStyle
+import com.supernova.launcher.ui.PopupShortcutMode
 import com.supernova.launcher.ui.ScrollEffect
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
@@ -301,6 +302,7 @@ object Pref {
     val themeScheduleStart = int("theme_schedule_start", 0..DAY_LAST_MINUTE)
     val themeScheduleEnd = int("theme_schedule_end", 0..DAY_LAST_MINUTE)
     val accentColor = choice("accent_color", AccentColor.entries)
+    val customAccentColor = int("custom_accent_color")
     val drawerBgColor = text("drawer_bg_color")
     val folderBgColor = text("folder_bg_color")
     val paletteSource = choice("palette_source", PaletteSourceMode.entries)
@@ -343,11 +345,14 @@ object Pref {
     val searchBarWidgetId = int("search_bar_widget_id")
     val searchBarWidgetProvider = text("search_bar_widget_provider")
     val searchChips = text("search_chips")
+    val customSearchChips = text("custom_search_chips")
     val homeSearch = bool("home_search")
     val homeButtonAction = text("home_button_action")
     val homeButtonOnMainPage = bool("home_button_on_main_page")
     val homeReturnToDefaultPage = bool("home_return_to_default_page")
     val searchBarConfig = text("search_bar_config")
+    val popupShortcuts = bool("popup_shortcuts")
+    val popupShortcutMode = choice("popup_shortcut_mode", PopupShortcutMode.entries)
     val popupNotifications = bool("popup_notifications")
     val popupNotificationCount = int("popup_notification_count", 1..POPUP_NOTIFICATIONS_MAX)
     val popupCardBg = bool("popup_card_bg")
